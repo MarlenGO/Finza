@@ -35,8 +35,20 @@ static class ShellIcons
     public static readonly ImageList Small = new ImageList
     {
         ColorDepth = ColorDepth.Depth32Bit,
-        ImageSize = SystemInformation.SmallIconSize
+        ImageSize = new Size(SystemInformation.SmallIconSize.Width, SystemInformation.SmallIconSize.Height + 14)
     };
+
+    // Иконка по центру высокой ячейки — строки списков выше
+    static void AddIcon(Icon icon)
+    {
+        var size = Small.ImageSize;
+        var bitmap = new Bitmap(size.Width, size.Height);
+        using (var g = Graphics.FromImage(bitmap))
+        using (var small = icon.ToBitmap())
+            g.DrawImage(small, 0, (size.Height - SystemInformation.SmallIconSize.Height) / 2,
+                SystemInformation.SmallIconSize.Width, SystemInformation.SmallIconSize.Height);
+        Small.Images.Add(bitmap);
+    }
 
     static readonly Dictionary<string, int> indexes = new();
     static readonly Dictionary<string, string> typeNames = new();
@@ -63,7 +75,7 @@ static class ShellIcons
         if (info.hIcon != IntPtr.Zero)
         {
             using (var icon = Icon.FromHandle(info.hIcon))
-                Small.Images.Add(icon.ToBitmap());
+                AddIcon(icon);
             DestroyIcon(info.hIcon);
             index = Small.Images.Count - 1;
         }
@@ -100,7 +112,7 @@ static class ShellIcons
         if (info.hIcon != IntPtr.Zero)
         {
             using (var icon = Icon.FromHandle(info.hIcon))
-                Small.Images.Add(icon.ToBitmap());
+                AddIcon(icon);
             DestroyIcon(info.hIcon);
             index = Small.Images.Count - 1;
         }
@@ -140,7 +152,7 @@ static class ShellIcons
         if (SHGetStockIconInfo(siid, 0x100 | 0x1, ref info) == 0 && info.hIcon != IntPtr.Zero)
         {
             using (var icon = Icon.FromHandle(info.hIcon))
-                Small.Images.Add(icon.ToBitmap());
+                AddIcon(icon);
             DestroyIcon(info.hIcon);
             index = Small.Images.Count - 1;
         }

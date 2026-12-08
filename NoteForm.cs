@@ -44,11 +44,18 @@ class NoteForm : Form
     public NoteForm(Note note)
     {
         this.note = note;
-        Text = note.Id == 0 ? "Новая запись" : "Изменить запись";
+        string kind = note.Category switch
+        {
+            Vault.Password => "пароль",
+            Vault.Code => "код",
+            Vault.Template => "шаблон",
+            _ => "файл"
+        };
+        Text = note.Id == 0 ? "Сохранить " + kind : "Изменить: " + note.Title;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(560, 440);
+        ClientSize = new Size(600, 480);
         MinimumSize = new Size(420, 360);
         Padding = new Padding(10);
 
@@ -102,7 +109,7 @@ class NoteForm : Form
         contentHost.Controls.Add(filePanel);
         contentHost.Controls.Add(textPanel);
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 38, Padding = new Padding(0, 8, 0, 0) };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 48, Padding = new Padding(0, 8, 0, 0) };
         var ok = new Button { Text = "ОК" };
         var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel };
         buttons.Controls.Add(cancel);
@@ -149,6 +156,12 @@ class NoteForm : Form
         };
         ok.Click += (s, e) => Accept();
         UpdateLayout();
+        Theme.ApplyToForm(this);
+        ok.Text = "Сохранить";
+        ok.BackColor = Theme.Accent;
+        ok.ForeColor = Color.White;
+        ok.FlatAppearance.BorderColor = Theme.Accent;
+        ok.FlatAppearance.MouseOverBackColor = Theme.AccentDark;
     }
 
     static Label MakeLabel(string text)

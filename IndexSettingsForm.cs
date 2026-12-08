@@ -29,7 +29,7 @@ class IndexSettingsForm : Form
         {
             Dock = DockStyle.Bottom,
             FlowDirection = FlowDirection.RightToLeft,
-            Height = 38,
+            Height = 48,
             Padding = new Padding(0, 8, 0, 0)
         };
         var ok = new Button { Text = "ОК", DialogResult = DialogResult.OK };
@@ -42,6 +42,9 @@ class IndexSettingsForm : Form
         Controls.Add(list);
         Controls.Add(label);
         Controls.Add(buttons);
+        list.BorderStyle = BorderStyle.FixedSingle;
+        Theme.ApplyToForm(this);
+        add.MinimumSize = new Size(0, 34);
 
         // Все готовые диски
         foreach (var drive in DriveInfo.GetDrives())

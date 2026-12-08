@@ -4,15 +4,8 @@ class MainForm : Form
 {
     readonly Indexer indexer = new Indexer();
 
-    readonly TreeView tree = new TreeView
-    {
-        Dock = DockStyle.Fill,
-        HideSelection = false,
-        ShowLines = false,
-        FullRowSelect = true,
-        BorderStyle = BorderStyle.None
-    };
-    readonly Panel content = new Panel { Dock = DockStyle.Fill };
+    readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 8) };
+    readonly Label statusLabel = new Label { Dock = DockStyle.Bottom, Height = 26, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
     readonly SearchPanel searchPanel = new SearchPanel { Dock = DockStyle.Fill };
     readonly PhotosPanel photosPanel = new PhotosPanel { Dock = DockStyle.Fill };
@@ -20,15 +13,11 @@ class MainForm : Form
     readonly JournalPanel journalPanel = new JournalPanel { Dock = DockStyle.Fill };
     readonly NotesPanel notesPanel = new NotesPanel { Dock = DockStyle.Fill };
 
-    readonly ToolStripTextBox searchBox = new ToolStripTextBox { Alignment = ToolStripItemAlignment.Right, AutoSize = false, Width = 260 };
-    readonly ToolStripStatusLabel statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-    readonly ToolStripStatusLabel indexLabel = new ToolStripStatusLabel();
-    readonly ToolStripProgressBar progressBar = new ToolStripProgressBar { Style = ProgressBarStyle.Marquee, Visible = false };
+    readonly List<(NavButton Button, Control Page)> nav = new();
+    readonly Label indexLabel = new Label { Dock = DockStyle.Top, Height = 40, Font = Theme.Small, ForeColor = Theme.Muted, Padding = new Padding(18, 0, 10, 0) };
+    readonly ProgressBar progressBar = new ProgressBar { Dock = DockStyle.Top, Height = 4, Style = ProgressBarStyle.Marquee, Visible = false };
     readonly NotifyIcon tray = new NotifyIcon();
-    readonly System.Windows.Forms.Timer searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
 
-    TreeNode searchNode, photosNode, cleanupNode, journalNode, notesNode;
-    string searchScope;
     bool exiting;
     bool trayHintShown;
 
@@ -36,42 +25,57 @@ class MainForm : Form
     {
         Text = "Finza";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Size = new Size(1100, 680);
+        Size = new Size(1180, 740);
+        MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterScreen;
+        Font = Theme.Base;
+        BackColor = Theme.Background;
+        KeyPreview = true;
 
-        // Панель инструментов
-        var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
-        var rescanButton = new ToolStripButton("Переиндексировать");
-        var rootsButton = new ToolStripButton("Папки индекса...");
-        searchBox.TextBox.PlaceholderText = "Поиск по индексу";
-        toolbar.Items.Add(rescanButton);
-        toolbar.Items.Add(rootsButton);
-        toolbar.Items.Add(searchBox);
-
-        // Строка состояния
-        var statusStrip = new StatusStrip();
-        statusStrip.Items.Add(statusLabel);
-        statusStrip.Items.Add(progressBar);
-        statusStrip.Items.Add(indexLabel);
-
-        // Дерево слева
-        tree.ImageList = ShellIcons.Small;
-        BuildTree();
-
-        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
-        split.Panel1.Controls.Add(tree);
-        split.Panel2.Controls.Add(content);
-
-        foreach (Control panel in new Control[] { searchPanel, photosPanel, cleanupPanel, journalPanel, notesPanel })
+        // Боковое меню
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = 220, BackColor = Theme.Sidebar };
+        var logo = new Label
         {
-            panel.Visible = false;
-            content.Controls.Add(panel);
-        }
+            Text = "Finza",
+            Font = new Font("Segoe UI Semibold", 20f),
+            ForeColor = Theme.Accent,
+            Dock = DockStyle.Top,
+            Height = 72,
+            Padding = new Padding(18, 0, 0, 0),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
 
-        Controls.Add(split);
-        Controls.Add(toolbar);
-        Controls.Add(statusStrip);
-        Load += (s, e) => split.SplitterDistance = 210;
+        var navHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar };
+        AddNav(Theme.GlyphSearch, "Поиск", searchPanel);
+        AddNav(Theme.GlyphPhoto, "Фото", photosPanel);
+        AddNav(Theme.GlyphBroom, "Уборка", cleanupPanel);
+        AddNav(Theme.GlyphHistory, "Журнал уборки", journalPanel);
+        AddNav(Theme.GlyphVault, "Хранилище", notesPanel);
+        // Dock=Top кладёт последний сверху
+        for (int i = nav.Count - 1; i >= 0; i--)
+            navHost.Controls.Add(nav[i].Button);
+
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 130, BackColor = Theme.Sidebar, Padding = new Padding(0, 0, 0, 12) };
+        var rescanLink = MakeSideLink("Обновить индекс");
+        var rootsLink = MakeSideLink("Какие диски искать...");
+        bottom.Controls.Add(rootsLink);
+        bottom.Controls.Add(rescanLink);
+        bottom.Controls.Add(progressBar);
+        bottom.Controls.Add(indexLabel);
+
+        sidebar.Controls.Add(navHost);
+        sidebar.Controls.Add(bottom);
+        sidebar.Controls.Add(logo);
+
+        foreach (Control page in new Control[] { searchPanel, photosPanel, cleanupPanel, journalPanel, notesPanel })
+        {
+            page.Visible = false;
+            content.Controls.Add(page);
+        }
+        content.Controls.Add(statusLabel);
+
+        Controls.Add(content);
+        Controls.Add(sidebar);
 
         // Трей
         tray.Icon = Icon;
@@ -79,140 +83,120 @@ class MainForm : Form
         tray.Visible = true;
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Открыть", null, (s, e) => ShowFromTray());
-        trayMenu.Items.Add("Переиндексировать", null, (s, e) => indexer.StartFullScan());
+        trayMenu.Items.Add("Обновить индекс", null, (s, e) => indexer.StartFullScan());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Выход", null, (s, e) => ExitApp());
         tray.ContextMenuStrip = trayMenu;
         tray.DoubleClick += (s, e) => ShowFromTray();
 
         // События
-        tree.AfterSelect += (s, e) => OnTreeSelect(e.Node);
-        searchBox.TextChanged += (s, e) =>
-        {
-            searchTimer.Stop();
-            searchTimer.Start();
-        };
-        searchBox.KeyDown += (s, e) =>
-        {
-            if (e.KeyCode == Keys.Enter)
-            {
-                e.SuppressKeyPress = true;
-                searchTimer.Stop();
-                RunSearch();
-            }
-        };
-        searchTimer.Tick += (s, e) =>
-        {
-            searchTimer.Stop();
-            RunSearch();
-        };
         searchPanel.StatusChanged += text => statusLabel.Text = text;
         photosPanel.StatusChanged += text => statusLabel.Text = text;
         cleanupPanel.StatusChanged += text => statusLabel.Text = text;
         notesPanel.StatusChanged += text => statusLabel.Text = text;
-
-        rescanButton.Click += (s, e) => indexer.StartFullScan();
-        rootsButton.Click += (s, e) => EditRoots();
+        rescanLink.Click += (s, e) => indexer.StartFullScan();
+        rootsLink.Click += (s, e) => EditRoots();
 
         indexer.Progress += (count, dir) => BeginInvoke(() =>
         {
-            indexLabel.Text = indexer.IsScanning
-                ? $"Индексирование: {count:N0} — {dir}"
-                : $"Проиндексировано: {count:N0}";
-        });
-        indexer.ScanFinished += () => BeginInvoke(() =>
-        {
-            progressBar.Visible = false;
-            rescanButton.Enabled = true;
-            RunSearch();
+            if (indexer.IsScanning)
+                indexLabel.Text = $"Индексирую: {count:N0} файлов...";
         });
         indexer.ScanStarted += () => BeginInvoke(() =>
         {
             progressBar.Visible = true;
-            rescanButton.Enabled = false;
-            indexLabel.Text = "Индексирование...";
+            rescanLink.Enabled = false;
+            indexLabel.Text = "Индексирую диски...";
+            searchPanel.SetIndexInfo("Идёт индексирование — результаты будут появляться по ходу.");
+        });
+        indexer.ScanFinished += () => BeginInvoke(() =>
+        {
+            progressBar.Visible = false;
+            rescanLink.Enabled = true;
+            UpdateIndexInfo();
         });
 
         Shown += (s, e) => OnFirstShown();
-        tree.SelectedNode = searchNode;
-    }
 
-    void BuildTree()
-    {
-        string pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-        string downloads = ShellIcons.DownloadsFolder();
-
-        searchNode = AddNode(tree.Nodes, "Поиск", ShellIcons.GetStockIndex(ShellIcons.StockFind));
-        photosNode = AddNode(tree.Nodes, "Фото", ShellIcons.GetPathIndex(pictures));
-        cleanupNode = AddNode(tree.Nodes, "Уборка", ShellIcons.GetPathIndex(downloads));
-        journalNode = AddNode(cleanupNode.Nodes, "Журнал", ShellIcons.GetStockIndex(ShellIcons.StockInfo));
-        notesNode = AddNode(tree.Nodes, "Шпаргалка", ShellIcons.GetStockIndex(ShellIcons.StockKey));
-
-        var drivesNode = AddNode(tree.Nodes, "Диски", ShellIcons.GetStockIndex(ShellIcons.StockDriveFixed));
-        foreach (var drive in DriveInfo.GetDrives())
+        // Finza.exe photos|cleanup|journal|vault — открыть сразу раздел
+        string start = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault() ?? "";
+        SelectPage(start switch
         {
-            if (!drive.IsReady)
-                continue;
-            string root = drive.RootDirectory.FullName;
-            var node = AddNode(drivesNode.Nodes, ShellIcons.GetDisplayName(root), ShellIcons.GetPathIndex(root));
-            node.Tag = root;
+            "photos" => photosPanel,
+            "cleanup" => cleanupPanel,
+            "journal" => journalPanel,
+            "vault" => notesPanel,
+            _ => searchPanel
+        });
+    }
+
+    void AddNav(string glyph, string text, Control page)
+    {
+        var button = new NavButton(glyph, text);
+        button.Click += (s, e) => SelectPage(page);
+        nav.Add((button, page));
+    }
+
+    static LinkLabel MakeSideLink(string text)
+    {
+        return new LinkLabel
+        {
+            Text = text,
+            Dock = DockStyle.Top,
+            Height = 26,
+            Font = Theme.Small,
+            Padding = new Padding(18, 0, 0, 0),
+            LinkColor = Theme.Accent,
+            ActiveLinkColor = Theme.AccentDark,
+            LinkBehavior = LinkBehavior.HoverUnderline
+        };
+    }
+
+    void SelectPage(Control page)
+    {
+        foreach (var (button, p) in nav)
+        {
+            button.Selected = p == page;
+            p.Visible = p == page;
         }
-        cleanupNode.Expand();
-        drivesNode.Expand();
-    }
-
-    static TreeNode AddNode(TreeNodeCollection nodes, string text, int image)
-    {
-        var node = nodes.Add(text);
-        node.ImageIndex = image;
-        node.SelectedImageIndex = image;
-        return node;
-    }
-
-    void OnTreeSelect(TreeNode node)
-    {
-        Control panel = searchPanel;
-        if (node == photosNode)
-            panel = photosPanel;
-        else if (node == cleanupNode)
-            panel = cleanupPanel;
-        else if (node == journalNode)
-            panel = journalPanel;
-        else if (node == notesNode)
-            panel = notesPanel;
-
-        // Диск — поиск только по нему
-        if (node == searchNode)
-            searchScope = null;
-        else if (node.Tag is string root)
-            searchScope = root;
-
-        foreach (Control c in content.Controls)
-            c.Visible = c == panel;
         statusLabel.Text = "";
 
-        if (panel == searchPanel)
-            RunSearch();
-        else if (panel == photosPanel)
+        if (page == searchPanel)
+            searchPanel.Activate();
+        else if (page == photosPanel)
             photosPanel.Activate();
-        else if (panel == cleanupPanel)
+        else if (page == cleanupPanel)
             cleanupPanel.Activate();
-        else if (panel == journalPanel)
+        else if (page == journalPanel)
             journalPanel.Reload();
-        else if (panel == notesPanel)
+        else if (page == notesPanel)
             notesPanel.Reload();
     }
 
-    void RunSearch()
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (!searchPanel.Visible)
+        // Ctrl+F — сразу к поиску
+        if (keyData == (Keys.Control | Keys.F))
         {
-            if (searchBox.Text.Trim().Length == 0)
-                return;
-            tree.SelectedNode = searchNode; // вызовет поиск
-            return;
+            SelectPage(searchPanel);
+            return true;
         }
-        searchPanel.Search(searchBox.Text, searchScope);
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    async void UpdateIndexInfo()
+    {
+        long count = await Task.Run(() =>
+        {
+            using var conn = Db.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT count(*) FROM files";
+            return (long)cmd.ExecuteScalar();
+        });
+        string last = Db.GetSetting("last_scan");
+        string when = last == null ? "" : ", обновлён " + DateTime.Parse(last).ToString("dd.MM HH:mm");
+        indexLabel.Text = $"В индексе {count:N0} файлов{when}";
+        searchPanel.SetIndexInfo($"В индексе {count:N0} файлов и папок со всех выбранных дисков.");
     }
 
     void OnFirstShown()
@@ -228,15 +212,15 @@ class MainForm : Form
                 indexer.StartFullScan();
             }
         }
+        else if (Db.GetSetting("last_scan") == null)
+            indexer.StartFullScan();
         else
-        {
-            string last = Db.GetSetting("last_scan");
-            indexLabel.Text = last == null ? "Индекс не построен" : "Индекс от " + DateTime.Parse(last).ToString("dd.MM.yyyy HH:mm");
-            if (last == null)
-                indexer.StartFullScan();
-        }
+            UpdateIndexInfo();
+
         indexer.StartWatching();
-        searchBox.Focus();
+        searchPanel.UpdateDrives();
+        if (searchPanel.Visible)
+            searchPanel.Activate();
     }
 
     void EditRoots()
@@ -246,6 +230,7 @@ class MainForm : Form
             return;
         Indexer.SetRoots(dialog.Roots);
         indexer.StartWatching();
+        searchPanel.UpdateDrives();
         if (MessageBox.Show(this, "Перестроить индекс сейчас?", "Finza",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             indexer.StartFullScan();
@@ -279,7 +264,7 @@ class MainForm : Form
             if (!trayHintShown)
             {
                 trayHintShown = true;
-                tray.ShowBalloonTip(3000, "Finza", "Приложение продолжает следить за изменениями файлов. Выход — через значок в трее.", ToolTipIcon.Info);
+                tray.ShowBalloonTip(3000, "Finza", "Finza продолжает следить за изменениями файлов. Выход — через значок в трее.", ToolTipIcon.Info);
             }
             return;
         }

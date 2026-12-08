@@ -9,78 +9,88 @@ class CleanupPanel : UserControl
 
     static readonly Dictionary<string, string[]> Groups = new()
     {
-        ["Документы"] = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".ods", ".odp", ".csv", ".md", ".epub", ".djvu", ".fb2" },
-        ["Картинки"] = new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".svg", ".tif", ".tiff", ".ico" },
-        ["Архивы"] = new[] { ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso" },
-        ["Установщики"] = new[] { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle" },
-        ["Видео"] = new[] { ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".flv", ".m4v" },
+        ["Документы"] = FileTypes.Documents,
+        ["Картинки"] = FileTypes.Images,
+        ["Архивы"] = FileTypes.Archives,
+        ["Установщики"] = FileTypes.Installers,
+        ["Видео"] = FileTypes.Video,
     };
 
-    readonly ComboBox folderBox = new ComboBox { Width = 320, DropDownStyle = ComboBoxStyle.DropDown };
-    readonly NumericUpDown daysBox = new NumericUpDown { Minimum = 1, Maximum = 3650, Value = 30, Width = 60 };
-    readonly Button sortButton = new Button { Text = "Разложить по типу", AutoSize = true };
-    readonly Button dupButton = new Button { Text = "Найти дубликаты", AutoSize = true };
-    readonly Button deleteButton = new Button { Text = "Удалить отмеченные", AutoSize = true, Visible = false };
-    readonly Button backButton = new Button { Text = "К списку файлов", AutoSize = true, Visible = false };
+    readonly NumericUpDown daysBox = new NumericUpDown { Minimum = 1, Maximum = 3650, Value = 30, Width = 60, Font = Theme.Base, Margin = new Padding(0, 4, 6, 0) };
+    readonly Label folderLabel = Theme.MakeLabel("", Theme.Small, Theme.Muted);
+    readonly List<(Chip Chip, string Path)> folderChips = new();
+    readonly ActionCard sortCard = new ActionCard(Theme.GlyphFolder, "Разложить по папкам", "Документы, картинки, архивы, видео — каждые в свою папку");
+    readonly ActionCard dupCard = new ActionCard(Theme.GlyphCopy, "Найти дубликаты", "Одинаковые файлы — вы выберете, что удалить");
+    readonly Panel dupBar = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Background, Visible = false };
+    readonly Button deleteButton = Theme.MakeButton("Удалить отмеченные", true);
+    readonly Button backButton = Theme.MakeButton("Назад к файлам");
 
     readonly ListView list = new ListView
     {
         Dock = DockStyle.Fill,
         View = View.Details,
-        FullRowSelect = true,
-        HideSelection = false,
-        BorderStyle = BorderStyle.None
+        HideSelection = false
     };
 
+    string folder;
     bool activated;
     bool busy;
 
     public CleanupPanel()
     {
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
-        var browseButton = new Button { Text = "Обзор...", AutoSize = true };
-        bar.Controls.Add(new Label { Text = "Папка:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) });
-        bar.Controls.Add(folderBox);
-        bar.Controls.Add(browseButton);
-        bar.Controls.Add(new Label { Text = "Старше, дн.:", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
-        bar.Controls.Add(daysBox);
-        bar.Controls.Add(sortButton);
-        bar.Controls.Add(dupButton);
-        bar.Controls.Add(deleteButton);
-        bar.Controls.Add(backButton);
+        BackColor = Theme.Background;
+        var header = Theme.MakeHeader("Уборка", "Порядок в Загрузках и на Рабочем столе. Любое действие можно отменить в «Журнале уборки».");
 
+        // Какую папку убираем
+        var folders = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Background, WrapContents = false };
+        AddFolderChip(folders, "Загрузки", ShellIcons.DownloadsFolder());
+        AddFolderChip(folders, "Рабочий стол", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        var otherChip = new Chip("Другая папка...");
+        otherChip.Click += (s, e) => PickOtherFolder(otherChip);
+        folderChips.Add((otherChip, null));
+        folders.Controls.Add(otherChip);
+        folderLabel.Margin = new Padding(10, 8, 0, 0);
+        folders.Controls.Add(folderLabel);
+
+        // Действия
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 114, BackColor = Theme.Background, WrapContents = false };
+        Theme.StretchCards(actions, 3);
+        sortCard.Width = 300;
+        dupCard.Width = 300;
+        actions.Controls.Add(sortCard);
+        actions.Controls.Add(dupCard);
+        var oldPanel = new FlowLayoutPanel { Width = 300, Height = 100, BackColor = Theme.Background, Padding = new Padding(4, 14, 0, 0) };
+        oldPanel.Controls.Add(Theme.MakeLabel("Подсвечивать файлы старше", Theme.Base));
+        oldPanel.Controls.Add(daysBox);
+        oldPanel.Controls.Add(Theme.MakeLabel("дней", Theme.Base));
+        actions.Controls.Add(oldPanel);
+
+        // Панель режима дубликатов
+        var dupFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        dupFlow.Controls.Add(deleteButton);
+        dupFlow.Controls.Add(backButton);
+        dupBar.Controls.Add(dupFlow);
+
+        Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
-        Controls.Add(list);
-        Controls.Add(bar);
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8) };
+        card.Controls.Add(list);
 
-        folderBox.Items.Add(ShellIcons.DownloadsFolder());
-        folderBox.Items.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
-        folderBox.SelectedIndex = 0;
+        Controls.Add(card);
+        Controls.Add(dupBar);
+        Controls.Add(actions);
+        Controls.Add(folders);
+        Controls.Add(header);
+
         daysBox.Value = int.Parse(Db.GetSetting("old_days", "30"));
-
-        folderBox.SelectedIndexChanged += (s, e) => ShowFiles();
-        folderBox.KeyDown += (s, e) =>
-        {
-            if (e.KeyCode == Keys.Enter)
-                ShowFiles();
-        };
-        browseButton.Click += (s, e) =>
-        {
-            using var dialog = new FolderBrowserDialog { SelectedPath = folderBox.Text };
-            if (dialog.ShowDialog(this) != DialogResult.OK)
-                return;
-            if (!folderBox.Items.Contains(dialog.SelectedPath))
-                folderBox.Items.Add(dialog.SelectedPath);
-            folderBox.SelectedItem = dialog.SelectedPath;
-        };
         daysBox.ValueChanged += (s, e) =>
         {
             Db.SetSetting("old_days", daysBox.Value.ToString());
-            if (!deleteButton.Visible)
+            if (!dupBar.Visible)
                 ShowFiles();
         };
-        sortButton.Click += (s, e) => SortByType();
-        dupButton.Click += (s, e) => FindDuplicates();
+        sortCard.Click += (s, e) => SortByType();
+        dupCard.Click += (s, e) => FindDuplicates();
         deleteButton.Click += (s, e) => DeleteChecked();
         backButton.Click += (s, e) => ShowFiles();
         list.DoubleClick += (s, e) =>
@@ -89,15 +99,42 @@ class CleanupPanel : UserControl
                 ShellUtil.Open((string)list.SelectedItems[0].Tag);
         };
 
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { Font = Theme.Base };
         menu.Items.Add("Открыть", null, (s, e) => ShellUtil.Open((string)list.SelectedItems[0].Tag));
-        menu.Items.Add("Показать в проводнике", null, (s, e) => ShellUtil.ShowInExplorer((string)list.SelectedItems[0].Tag));
+        menu.Items.Add("Показать в папке", null, (s, e) => ShellUtil.ShowInExplorer((string)list.SelectedItems[0].Tag));
         menu.Items.Add("Копировать путь", null, (s, e) => Clipboard.SetText((string)list.SelectedItems[0].Tag));
         menu.Opening += (s, e) => e.Cancel = list.SelectedItems.Count == 0;
         list.ContextMenuStrip = menu;
+
+        SelectFolder(folderChips[0].Chip, folderChips[0].Path, false);
     }
 
-    string Folder => folderBox.Text.Trim();
+    void AddFolderChip(FlowLayoutPanel panel, string text, string path)
+    {
+        var chip = new Chip(text);
+        chip.Click += (s, e) => SelectFolder(chip, path, true);
+        folderChips.Add((chip, path));
+        panel.Controls.Add(chip);
+    }
+
+    void PickOtherFolder(Chip chip)
+    {
+        using var dialog = new FolderBrowserDialog { SelectedPath = folder };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+            SelectFolder(chip, dialog.SelectedPath, true);
+    }
+
+    void SelectFolder(Chip selected, string path, bool show)
+    {
+        foreach (var c in folderChips)
+            c.Chip.Selected = c.Chip == selected;
+        folder = path;
+        folderLabel.Text = path;
+        if (show)
+            ShowFiles();
+    }
+
+    string Folder => folder;
 
     public void Activate()
     {
@@ -113,17 +150,16 @@ class CleanupPanel : UserControl
     {
         if (busy)
             return;
-        deleteButton.Visible = false;
-        backButton.Visible = false;
+        dupBar.Visible = false;
         list.BeginUpdate();
         list.Items.Clear();
         list.Groups.Clear();
         list.CheckBoxes = false;
         list.Columns.Clear();
-        list.Columns.Add("Имя", 320);
-        list.Columns.Add("Тип", 160);
-        list.Columns.Add("Размер", 90, HorizontalAlignment.Right);
-        list.Columns.Add("Дата изменения", 120);
+        list.Columns.Add("Имя", 300);
+        list.Columns.Add("Тип", 150);
+        list.Columns.Add("Размер", 110, HorizontalAlignment.Right);
+        list.Columns.Add("Изменён", 140);
 
         if (!Directory.Exists(Folder))
         {
@@ -149,8 +185,7 @@ class CleanupPanel : UserControl
             item.Tag = info.FullName;
             if (!isDir && info.LastWriteTime < border)
             {
-                item.BackColor = SystemColors.Info;
-                item.ForeColor = SystemColors.InfoText;
+                item.BackColor = Theme.Warning;
                 oldCount++;
             }
             list.Items.Add(item);
@@ -226,16 +261,14 @@ class CleanupPanel : UserControl
         if (busy || !Directory.Exists(Folder))
             return;
         busy = true;
-        sortButton.Enabled = false;
-        dupButton.Enabled = false;
+        dupCard.Enabled = false;
         string folder = Folder;
 
         var progress = new Progress<string>(text => StatusChanged?.Invoke(text));
         var groups = await Task.Run(() => HashDuplicates(folder, progress));
 
         busy = false;
-        sortButton.Enabled = true;
-        dupButton.Enabled = true;
+        dupCard.Enabled = true;
         ShowDuplicates(groups);
     }
 
@@ -286,8 +319,8 @@ class CleanupPanel : UserControl
         list.CheckBoxes = true;
         list.Columns.Add("Имя", 260);
         list.Columns.Add("Папка", 380);
-        list.Columns.Add("Размер", 90, HorizontalAlignment.Right);
-        list.Columns.Add("Дата изменения", 120);
+        list.Columns.Add("Размер", 110, HorizontalAlignment.Right);
+        list.Columns.Add("Изменён", 140);
 
         long wasted = 0;
         int number = 1;
@@ -308,8 +341,7 @@ class CleanupPanel : UserControl
         }
         list.EndUpdate();
 
-        deleteButton.Visible = true;
-        backButton.Visible = true;
+        dupBar.Visible = true;
         StatusChanged?.Invoke(groups.Count == 0
             ? "Дубликатов не найдено"
             : $"Групп дубликатов: {groups.Count}, лишнее место: {ShellUtil.FormatSize(wasted)}. Отметьте файлы для удаления.");

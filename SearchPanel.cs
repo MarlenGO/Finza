@@ -9,47 +9,102 @@ class FileRow
     public DateTime Modified;
 }
 
-// Результаты поиска, таблица как в Проводнике
+// Группы расширений
+static class FileTypes
+{
+    public static readonly string[] Documents = { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".ods", ".odp", ".csv", ".md", ".epub", ".djvu", ".fb2" };
+    public static readonly string[] Images = { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".svg", ".tif", ".tiff", ".ico" };
+    public static readonly string[] Video = { ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".flv", ".m4v" };
+    public static readonly string[] Music = { ".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".wma" };
+    public static readonly string[] Archives = { ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso" };
+    public static readonly string[] Installers = { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle" };
+}
+
+// Страница поиска
 class SearchPanel : UserControl
 {
     public event Action<string> StatusChanged;
 
+    readonly TextBox searchBox;
+    readonly ComboBox driveBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 152, Font = Theme.Base, FlatStyle = FlatStyle.Flat };
+    readonly List<(Chip Chip, string Filter)> chips = new();
     readonly ListView list = new ListView
     {
         Dock = DockStyle.Fill,
         View = View.Details,
-        FullRowSelect = true,
         VirtualMode = true,
-        HideSelection = false,
-        BorderStyle = BorderStyle.None
+        HideSelection = false
     };
+    readonly Label emptyLabel = new Label
+    {
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleCenter,
+        Font = Theme.Large,
+        ForeColor = Theme.Muted,
+        BackColor = Theme.Surface
+    };
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 200 };
 
     List<FileRow> rows = new();
     int searchVersion;
     int sortColumn = -1;
     bool sortDesc;
+    string typeFilter;
+    string indexInfo = "";
 
     public SearchPanel()
     {
+        BackColor = Theme.Background;
+
+        var header = Theme.MakeHeader("Поиск", "Находит файлы и папки на всех дисках — даже там, куда не заглядывает поиск Windows.");
+        var boxPanel = Theme.MakeSearchBox("Что ищем? Например: steamapps, договор, отчёт 2024", out searchBox, true);
+        boxPanel.Dock = DockStyle.Top;
+
+        // Фильтры по типу и диску
+        var filters = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 0), BackColor = Theme.Background, WrapContents = false };
+        AddChip(filters, "Всё", null);
+        AddChip(filters, "Папки", "dir");
+        AddChip(filters, "Документы", "doc");
+        AddChip(filters, "Картинки", "img");
+        AddChip(filters, "Видео", "video");
+        AddChip(filters, "Архивы", "zip");
+        AddChip(filters, "Программы", "exe");
+        chips[0].Chip.Selected = true;
+        // Диск — справа от чипов
+        driveBox.Dock = DockStyle.Right;
+        var driveHolder = new Panel { Dock = DockStyle.Right, Width = 160, Padding = new Padding(8, 13, 0, 0), BackColor = Theme.Background };
+        driveHolder.Controls.Add(driveBox);
+        var filterRow = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Background };
+        filterRow.Controls.Add(filters);
+        filterRow.Controls.Add(driveHolder);
+
+        Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
-        list.Columns.Add("Имя", 280);
-        list.Columns.Add("Папка", 360);
-        list.Columns.Add("Тип", 150);
-        list.Columns.Add("Размер", 90, HorizontalAlignment.Right);
-        list.Columns.Add("Дата изменения", 120);
-        Controls.Add(list);
+        list.Columns.Add("Имя", 300);
+        list.Columns.Add("Папка", 400);
+        list.Columns.Add("Изменён", 130);
+        list.Columns.Add("Размер", 100, HorizontalAlignment.Right);
+
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8) };
+        card.Controls.Add(list);
+        card.Controls.Add(emptyLabel);
+        var spacer = new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Theme.Background };
+
+        Controls.Add(card);
+        Controls.Add(spacer);
+        Controls.Add(filterRow);
+        Controls.Add(boxPanel);
+        Controls.Add(header);
 
         list.RetrieveVirtualItem += (s, e) =>
         {
             var row = rows[e.ItemIndex];
             var item = new ListViewItem(row.Name, ShellIcons.GetIndex(row.Name, row.IsDir));
             item.SubItems.Add(System.IO.Path.GetDirectoryName(row.Path) ?? "");
-            item.SubItems.Add(ShellIcons.GetTypeName(row.Name, row.IsDir));
-            item.SubItems.Add(row.IsDir ? "" : ShellUtil.FormatSize(row.Size));
             item.SubItems.Add(ShellUtil.FormatDate(row.Modified));
+            item.SubItems.Add(row.IsDir ? "" : ShellUtil.FormatSize(row.Size));
             e.Item = item;
         };
-
         list.DoubleClick += (s, e) => OpenSelected();
         list.KeyDown += (s, e) =>
         {
@@ -58,9 +113,9 @@ class SearchPanel : UserControl
         };
         list.ColumnClick += (s, e) => SortBy(e.Column);
 
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { Font = Theme.Base };
         menu.Items.Add("Открыть", null, (s, e) => OpenSelected());
-        menu.Items.Add("Показать в проводнике", null, (s, e) =>
+        menu.Items.Add("Показать в папке", null, (s, e) =>
         {
             var row = Selected();
             if (row != null)
@@ -74,6 +129,74 @@ class SearchPanel : UserControl
         });
         menu.Opening += (s, e) => e.Cancel = Selected() == null;
         list.ContextMenuStrip = menu;
+
+        searchBox.TextChanged += (s, e) =>
+        {
+            timer.Stop();
+            timer.Start();
+        };
+        searchBox.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                timer.Stop();
+                Search();
+            }
+            else if (e.KeyCode == Keys.Down && rows.Count > 0)
+            {
+                // Стрелка вниз — в результаты
+                list.Focus();
+                list.SelectedIndices.Clear();
+                list.SelectedIndices.Add(0);
+                list.FocusedItem = list.Items[0];
+            }
+        };
+        timer.Tick += (s, e) =>
+        {
+            timer.Stop();
+            Search();
+        };
+        driveBox.SelectedIndexChanged += (s, e) => Search();
+
+        ShowRows(new List<FileRow>(), "");
+    }
+
+    void AddChip(FlowLayoutPanel panel, string text, string filter)
+    {
+        var chip = new Chip(text);
+        chip.Click += (s, e) =>
+        {
+            foreach (var c in chips)
+                c.Chip.Selected = c.Chip == chip;
+            typeFilter = filter;
+            Search();
+        };
+        chips.Add((chip, filter));
+        panel.Controls.Add(chip);
+    }
+
+    public void Activate()
+    {
+        if (IsHandleCreated)
+            BeginInvoke(() => searchBox.Focus());
+        Search();
+    }
+
+    public void SetIndexInfo(string text)
+    {
+        indexInfo = text;
+        if (rows.Count == 0)
+            UpdateEmptyText(searchBox.Text.Trim());
+    }
+
+    public void UpdateDrives()
+    {
+        driveBox.Items.Clear();
+        driveBox.Items.Add("На всех дисках");
+        foreach (string root in Indexer.GetRoots())
+            driveBox.Items.Add(root);
+        driveBox.SelectedIndex = 0;
     }
 
     FileRow Selected()
@@ -90,75 +213,125 @@ class SearchPanel : UserControl
             ShellUtil.Open(row.Path);
     }
 
-    // scope — ограничить диском/папкой, может быть null
-    public async void Search(string text, string scope)
+    async void Search()
     {
         int version = ++searchVersion;
-        text = text.Trim();
+        string text = searchBox.Text.Trim();
         if (text.Length == 0)
         {
-            ShowRows(new List<FileRow>());
+            ShowRows(new List<FileRow>(), text);
             StatusChanged?.Invoke("");
             return;
         }
 
-        var result = await Task.Run(() => Query(text, scope));
+        string scope = driveBox.SelectedIndex > 0 ? (string)driveBox.SelectedItem : null;
+        string filter = typeFilter;
+        List<FileRow> result;
+        try
+        {
+            result = await Task.Run(() => Query(text, scope, filter));
+        }
+        catch (Exception ex)
+        {
+            StatusChanged?.Invoke("Ошибка поиска: " + ex.Message);
+            return;
+        }
         if (version != searchVersion)
             return; // пришёл новый запрос
 
-        ShowRows(result);
-        string where = scope == null ? "" : " в " + scope;
+        ShowRows(result, text);
         StatusChanged?.Invoke(result.Count >= 1000
-            ? "Показаны первые 1000 результатов" + where
-            : "Найдено: " + result.Count + where);
+            ? "Показаны первые 1000 — уточните запрос"
+            : "Найдено: " + result.Count);
     }
 
-    void ShowRows(List<FileRow> result)
+    void ShowRows(List<FileRow> result, string text)
     {
         rows = result;
         sortColumn = -1;
         list.SelectedIndices.Clear();
         list.VirtualListSize = rows.Count;
         list.Invalidate();
+        list.Visible = rows.Count > 0;
+        emptyLabel.Visible = rows.Count == 0;
+        UpdateEmptyText(text);
     }
 
-    static List<FileRow> Query(string text, string scope)
+    void UpdateEmptyText(string text)
     {
-        var result = new List<FileRow>();
+        emptyLabel.Text = text.Length == 0
+            ? "Начните вводить имя файла или папки\r\nМожно несколько слов: «отчёт 2024»\r\n\r\n" + indexInfo
+            : $"По запросу «{text}» ничего не нашлось\r\nПопробуйте часть слова или другой фильтр";
+    }
+
+    static string[] ExtsFor(string filter) => filter switch
+    {
+        "doc" => FileTypes.Documents,
+        "img" => FileTypes.Images,
+        "video" => FileTypes.Video,
+        "music" => FileTypes.Music,
+        "zip" => FileTypes.Archives,
+        "exe" => FileTypes.Installers.Append(".lnk").Append(".bat").ToArray(),
+        _ => null
+    };
+
+    // Каждое слово должно быть в имени
+    static List<FileRow> Query(string text, string scope, string filter)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var longWords = words.Where(w => w.Length >= 3).ToList();
+        var shortWords = words.Where(w => w.Length < 3).ToList();
+
         using var conn = Db.Open();
         using var cmd = conn.CreateCommand();
-
-        string scopeSql = scope == null ? "" : " AND substr(f.path, 1, $slen) = $scope COLLATE NOCASE";
-        string orderSql = @" ORDER BY CASE WHEN f.name = $text THEN 0
-                                           WHEN substr(f.name, 1, $len) = $text COLLATE NOCASE THEN 1
-                                           ELSE 2 END, length(f.name), f.name
-                             LIMIT 1000";
-
-        if (text.Length >= 3)
+        string sql;
+        if (longWords.Count > 0)
         {
-            // Подстрока через trigram-индекс
-            cmd.CommandText = @"SELECT f.path, f.name, f.is_dir, f.size, f.mtime
-                                FROM files_fts JOIN files f ON f.id = files_fts.rowid
-                                WHERE files_fts MATCH $match" + scopeSql + orderSql;
-            cmd.Parameters.AddWithValue("$match", "\"" + text.Replace("\"", "\"\"") + "\"");
+            // Подстроки через trigram-индекс
+            sql = @"SELECT f.path, f.name, f.is_dir, f.size, f.mtime
+                    FROM files_fts JOIN files f ON f.id = files_fts.rowid
+                    WHERE files_fts MATCH $match";
+            cmd.Parameters.AddWithValue("$match", string.Join(" ", longWords.Select(w => "\"" + w.Replace("\"", "\"\"") + "\"")));
         }
         else
         {
-            // Короткий запрос — только начало имени
-            cmd.CommandText = @"SELECT f.path, f.name, f.is_dir, f.size, f.mtime
-                                FROM files f
-                                WHERE f.name >= $lo AND f.name < $hi" + scopeSql + orderSql;
-            cmd.Parameters.AddWithValue("$lo", text);
-            cmd.Parameters.AddWithValue("$hi", text + "￿");
+            // Только короткие слова — по началу имени
+            sql = @"SELECT f.path, f.name, f.is_dir, f.size, f.mtime
+                    FROM files f
+                    WHERE f.name >= $lo AND f.name < $hi";
+            cmd.Parameters.AddWithValue("$lo", shortWords[0]);
+            cmd.Parameters.AddWithValue("$hi", shortWords[0] + "￿");
+            shortWords.RemoveAt(0);
         }
-        cmd.Parameters.AddWithValue("$text", text);
-        cmd.Parameters.AddWithValue("$len", text.Length);
+
+        for (int i = 0; i < shortWords.Count; i++)
+        {
+            sql += $" AND f.name LIKE $s{i}";
+            cmd.Parameters.AddWithValue("$s" + i, "%" + shortWords[i] + "%");
+        }
+
+        if (filter == "dir")
+            sql += " AND f.is_dir = 1";
+        else if (filter != null)
+            sql += " AND f.ext IN (" + string.Join(",", ExtsFor(filter).Select(e => "'" + e + "'")) + ")";
+
         if (scope != null)
         {
+            sql += " AND substr(f.path, 1, $slen) = $scope COLLATE NOCASE";
             cmd.Parameters.AddWithValue("$scope", scope);
             cmd.Parameters.AddWithValue("$slen", scope.Length);
         }
 
+        sql += @" ORDER BY CASE WHEN f.name = $text THEN 0
+                                WHEN substr(f.name, 1, $len) = $first COLLATE NOCASE THEN 1
+                                ELSE 2 END, length(f.name), f.name
+                  LIMIT 1000";
+        cmd.Parameters.AddWithValue("$text", text);
+        cmd.Parameters.AddWithValue("$first", words[0]);
+        cmd.Parameters.AddWithValue("$len", words[0].Length);
+        cmd.CommandText = sql;
+
+        var result = new List<FileRow>();
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
@@ -182,9 +355,8 @@ class SearchPanel : UserControl
         Comparison<FileRow> compare = column switch
         {
             1 => (a, b) => string.Compare(a.Path, b.Path, StringComparison.CurrentCultureIgnoreCase),
-            2 => (a, b) => string.Compare(System.IO.Path.GetExtension(a.Name), System.IO.Path.GetExtension(b.Name), StringComparison.OrdinalIgnoreCase),
+            2 => (a, b) => a.Modified.CompareTo(b.Modified),
             3 => (a, b) => a.Size.CompareTo(b.Size),
-            4 => (a, b) => a.Modified.CompareTo(b.Modified),
             _ => (a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase)
         };
         rows.Sort(compare);

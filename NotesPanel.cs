@@ -2,115 +2,129 @@
 
 namespace Finza;
 
-// Шпаргалка: пароли, код, шаблоны, файлы
+// Хранилище: пароли, код, шаблоны, файлы
 class NotesPanel : UserControl
 {
     public event Action<string> StatusChanged;
 
-    readonly TextBox searchBox = new TextBox { Width = 260, PlaceholderText = "Поиск по названию и тегам" };
-    readonly ComboBox categoryFilter = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly TextBox searchBox;
+    readonly List<(Chip Chip, string Category)> chips = new();
     readonly ListView list = new ListView
     {
         Dock = DockStyle.Fill,
         View = View.Details,
-        FullRowSelect = true,
         HideSelection = false,
-        MultiSelect = false,
-        BorderStyle = BorderStyle.None
+        MultiSelect = false
+    };
+    readonly Label emptyLabel = new Label
+    {
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleCenter,
+        Font = Theme.Large,
+        ForeColor = Theme.Muted,
+        BackColor = Theme.Surface
     };
 
-    // Просмотр выбранной записи
-    readonly TextBox preview = new TextBox
+    // Карточка выбранной записи
+    readonly Label detailTitle = new Label { Dock = DockStyle.Top, Height = 34, Font = new Font("Segoe UI Semibold", 14f), ForeColor = Theme.Text, AutoEllipsis = true };
+    readonly Label detailInfo = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted };
+    readonly TextBox detailText = new TextBox
     {
         Dock = DockStyle.Fill,
         Multiline = true,
         ReadOnly = true,
-        ScrollBars = ScrollBars.Both,
-        WordWrap = false,
-        Font = new Font("Consolas", 10f)
+        BorderStyle = BorderStyle.None,
+        ScrollBars = ScrollBars.Vertical,
+        Font = Theme.Mono,
+        BackColor = Theme.Background
     };
-    readonly Button copyButton = new Button { Text = "Скопировать", AutoSize = true };
-    readonly Button showButton = new Button { Text = "Показать", AutoSize = true };
-    readonly Button createButton = new Button { Text = "Создать здесь...", AutoSize = true };
-    readonly Button openButton = new Button { Text = "Открыть", AutoSize = true };
-    readonly Button saveCopyButton = new Button { Text = "Сохранить копию в...", AutoSize = true };
-    readonly Button revealButton = new Button { Text = "Показать в проводнике", AutoSize = true };
+    readonly FlowLayoutPanel detailButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 92, BackColor = Theme.Surface, Padding = new Padding(0, 10, 0, 0) };
+    readonly Label detailEmpty = new Label
+    {
+        Dock = DockStyle.Fill,
+        Text = "Выберите запись в списке",
+        TextAlign = ContentAlignment.MiddleCenter,
+        ForeColor = Theme.Muted,
+        BackColor = Theme.Surface
+    };
+    readonly Panel detailBody = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
 
     readonly System.Windows.Forms.Timer clipboardTimer = new System.Windows.Forms.Timer { Interval = 30000 };
     string clipboardSecret;   // для очистки буфера
 
     List<Note> notes = new();
+    string categoryFilter;
     bool passwordVisible;
 
     public NotesPanel()
     {
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
-        var addButton = new Button { Text = "Добавить...", AutoSize = true };
-        var editButton = new Button { Text = "Изменить...", AutoSize = true };
-        var deleteButton = new Button { Text = "Удалить", AutoSize = true };
-        bar.Controls.Add(searchBox);
-        bar.Controls.Add(categoryFilter);
-        bar.Controls.Add(addButton);
-        bar.Controls.Add(editButton);
-        bar.Controls.Add(deleteButton);
+        BackColor = Theme.Background;
+        var header = Theme.MakeHeader("Хранилище",
+            "Пароли, команды, шаблоны и нужные файлы — в одном месте и с понятными названиями.");
 
-        categoryFilter.Items.Add("Все");
-        categoryFilter.Items.AddRange(Vault.Categories);
-        categoryFilter.SelectedIndex = 0;
+        // Что можно сохранить
+        var cards = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 114, BackColor = Theme.Background, WrapContents = false };
+        Theme.StretchCards(cards, 4);
+        AddCard(cards, Theme.GlyphKey, "Пароль", "Зашифрован, виден только вам", Vault.Password);
+        AddCard(cards, Theme.GlyphCode, "Код", "Команды и куски кода под рукой", Vault.Code);
+        AddCard(cards, Theme.GlyphTemplate, "Шаблон", "Заготовка: копия в один клик", Vault.Template);
+        AddCard(cards, Theme.GlyphFile, "Файл", "Нужный файл с понятным именем", Vault.FileItem);
 
+        // Поиск и фильтр
+        var searchPanel = Theme.MakeSearchBox("Найти по названию или тегу", out searchBox);
+        searchPanel.Width = 300;
+        searchPanel.Margin = new Padding(0, 0, 12, 0);
+        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Background, WrapContents = false };
+        filters.Controls.Add(searchPanel);
+        AddChip(filters, "Все", null);
+        AddChip(filters, "Пароли", Vault.Password);
+        AddChip(filters, "Код", Vault.Code);
+        AddChip(filters, "Шаблоны", Vault.Template);
+        AddChip(filters, "Файлы", Vault.FileItem);
+        chips[0].Chip.Selected = true;
+
+        // Список слева
+        Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
         list.Columns.Add("Название", 260);
-        list.Columns.Add("Категория", 90);
-        list.Columns.Add("Теги", 200);
-        list.Columns.Add("Создано", 120);
+        list.Columns.Add("Что это", 90);
+        list.Columns.Add("Теги", 150);
         list.Columns.Add("Использовано", 120);
+        var listCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8) };
+        listCard.Controls.Add(list);
+        listCard.Controls.Add(emptyLabel);
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
-        actions.Controls.AddRange(new Control[] { copyButton, showButton, createButton, openButton, saveCopyButton, revealButton });
-        var bottom = new Panel { Dock = DockStyle.Fill };
-        bottom.Controls.Add(preview);
-        bottom.Controls.Add(actions);
+        // Подробности справа
+        var detailCard = new RoundPanel { Dock = DockStyle.Right, Width = 380, BackColor = Theme.Surface, Padding = new Padding(18, 14, 18, 14) };
+        detailBody.Controls.Add(detailText);
+        detailBody.Controls.Add(detailButtons);
+        detailBody.Controls.Add(detailInfo);
+        detailBody.Controls.Add(detailTitle);
+        detailCard.Controls.Add(detailBody);
+        detailCard.Controls.Add(detailEmpty);
+        var gap = new Panel { Dock = DockStyle.Right, Width = 12, BackColor = Theme.Background };
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-        split.Panel1.Controls.Add(list);
-        split.Panel2.Controls.Add(bottom);
-        Controls.Add(split);
-        Controls.Add(bar);
-        Load += (s, e) => split.SplitterDistance = Math.Max(100, Height / 2);
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        body.Controls.Add(listCard);
+        body.Controls.Add(gap);
+        body.Controls.Add(detailCard);
+
+        Controls.Add(body);
+        Controls.Add(filters);
+        Controls.Add(cards);
+        Controls.Add(header);
 
         searchBox.TextChanged += (s, e) => Fill();
-        categoryFilter.SelectedIndexChanged += (s, e) => Fill();
-        addButton.Click += (s, e) => AddNote();
-        editButton.Click += (s, e) => EditNote();
-        deleteButton.Click += (s, e) => DeleteNote();
         list.DoubleClick += (s, e) => EditNote();
         list.SelectedIndexChanged += (s, e) =>
         {
             passwordVisible = false;
             ShowSelected();
         };
-
-        copyButton.Click += (s, e) => CopySelected();
-        showButton.Click += (s, e) =>
+        list.KeyDown += (s, e) =>
         {
-            passwordVisible = !passwordVisible;
-            ShowSelected();
-        };
-        createButton.Click += (s, e) => CreateFromTemplate();
-        openButton.Click += (s, e) =>
-        {
-            var note = Selected();
-            if (note == null)
-                return;
-            Vault.Touch(note);
-            ShellUtil.Open(Vault.StoredPath(note));
-        };
-        saveCopyButton.Click += (s, e) => CopyStoredTo();
-        revealButton.Click += (s, e) =>
-        {
-            var note = Selected();
-            if (note != null)
-                ShellUtil.ShowInExplorer(Vault.StoredPath(note));
+            if (e.KeyCode == Keys.Delete)
+                DeleteNote();
         };
 
         // Пароль в буфере — только 30 секунд
@@ -131,6 +145,27 @@ class NotesPanel : UserControl
         ShowSelected();
     }
 
+    void AddCard(FlowLayoutPanel panel, string glyph, string title, string description, string category)
+    {
+        var card = new ActionCard(glyph, "+ " + title, description);
+        card.Click += (s, e) => EditInDialog(new Note { Category = category });
+        panel.Controls.Add(card);
+    }
+
+    void AddChip(FlowLayoutPanel panel, string text, string category)
+    {
+        var chip = new Chip(text) { Margin = new Padding(0, 2, 6, 0) };
+        chip.Click += (s, e) =>
+        {
+            foreach (var c in chips)
+                c.Chip.Selected = c.Chip == chip;
+            categoryFilter = category;
+            Fill();
+        };
+        chips.Add((chip, category));
+        panel.Controls.Add(chip);
+    }
+
     Note Selected()
     {
         if (list.SelectedItems.Count == 0)
@@ -149,10 +184,9 @@ class NotesPanel : UserControl
     {
         long selectedId = Selected()?.Id ?? 0;
         string text = searchBox.Text.Trim();
-        string category = categoryFilter.SelectedIndex > 0 ? (string)categoryFilter.SelectedItem : null;
 
         var shown = notes
-            .Where(n => category == null || n.Category == category)
+            .Where(n => categoryFilter == null || n.Category == categoryFilter)
             .Where(n => text.Length == 0
                      || n.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase)
                      || n.Tags.Contains(text, StringComparison.CurrentCultureIgnoreCase))
@@ -166,7 +200,6 @@ class NotesPanel : UserControl
             var item = new ListViewItem(note.Title, IconFor(note));
             item.SubItems.Add(note.Category);
             item.SubItems.Add(note.Tags);
-            item.SubItems.Add(ShellUtil.FormatDate(note.Created));
             item.SubItems.Add(ShellUtil.FormatDate(note.LastUsed));
             item.Tag = note;
             list.Items.Add(item);
@@ -174,6 +207,12 @@ class NotesPanel : UserControl
                 item.Selected = true;
         }
         list.EndUpdate();
+
+        list.Visible = shown.Count > 0;
+        emptyLabel.Visible = shown.Count == 0;
+        emptyLabel.Text = notes.Count == 0
+            ? "Здесь пока пусто\r\n\r\nНажмите на карточку сверху, чтобы сохранить\r\nпервый пароль, команду, шаблон или файл"
+            : "Ничего не найдено";
         StatusChanged?.Invoke("Записей: " + shown.Count);
         ShowSelected();
     }
@@ -181,39 +220,75 @@ class NotesPanel : UserControl
     static int IconFor(Note note)
     {
         if (note.Category == Vault.Password)
-            return ShellIcons.GetStockIndex(ShellIcons.StockKey);
+            return ShellIcons.GetIndex("key.pfx", false);
         if (note.FileName == null)
             return ShellIcons.GetIndex("note.txt", false);
         bool isDir = Directory.Exists(Vault.StoredPath(note));
         return ShellIcons.GetIndex(note.FileName, isDir);
     }
 
+    // Справа: что это и что с ним можно сделать
     void ShowSelected()
     {
         var note = Selected();
-        bool isPassword = note?.Category == Vault.Password;
-        bool hasFile = note?.FileName != null;
-
-        copyButton.Visible = note != null && !hasFile;
-        showButton.Visible = isPassword;
-        showButton.Text = passwordVisible ? "Скрыть" : "Показать";
-        createButton.Visible = note?.Category == Vault.Template;
-        openButton.Visible = hasFile && note.Category == Vault.FileItem;
-        saveCopyButton.Visible = hasFile && note.Category == Vault.FileItem;
-        revealButton.Visible = hasFile;
-
+        detailBody.Visible = note != null;
+        detailEmpty.Visible = note == null;
+        detailButtons.Controls.Clear();
         if (note == null)
-            preview.Text = "";
-        else if (isPassword)
+            return;
+
+        detailTitle.Text = note.Title;
+        string tags = note.Tags.Length > 0 ? " · " + note.Tags : "";
+        detailInfo.Text = note.Category + tags + "\r\nСоздано " + ShellUtil.FormatDate(note.Created);
+
+        if (note.Category == Vault.Password)
         {
-            string login = string.IsNullOrEmpty(note.Content) ? "" : "Логин: " + note.Content + "\r\n";
-            string password = passwordVisible ? Vault.Decrypt(note.Secret) : "••••••••";
-            preview.Text = login + "Пароль: " + password;
+            string login = string.IsNullOrEmpty(note.Content) ? "" : "Логин: " + note.Content + "\r\n\r\n";
+            string password = passwordVisible ? Vault.Decrypt(note.Secret) : "••••••••••";
+            detailText.Text = login + "Пароль: " + password;
+            AddDetailButton("Скопировать пароль", true, CopySelected);
+            if (!string.IsNullOrEmpty(note.Content))
+                AddDetailButton("Скопировать логин", false, () => CopyText(note, note.Content));
+            AddDetailButton(passwordVisible ? "Скрыть" : "Показать", false, () =>
+            {
+                passwordVisible = !passwordVisible;
+                ShowSelected();
+            });
         }
-        else if (hasFile)
-            preview.Text = "Хранится в: " + Vault.StoredPath(note);
+        else if (note.FileName != null)
+        {
+            detailText.Text = "Хранится в Finza:\r\n" + Vault.StoredPath(note);
+            if (note.Category == Vault.Template)
+                AddDetailButton("Создать копию в папке...", true, CreateFromTemplate);
+            else
+            {
+                AddDetailButton("Открыть", true, () =>
+                {
+                    Vault.Touch(note);
+                    ShellUtil.Open(Vault.StoredPath(note));
+                });
+                AddDetailButton("Сохранить копию...", false, CopyStoredTo);
+            }
+            AddDetailButton("Показать в папке", false, () => ShellUtil.ShowInExplorer(Vault.StoredPath(note)));
+        }
         else
-            preview.Text = note.Content ?? "";
+        {
+            detailText.Text = note.Content ?? "";
+            AddDetailButton("Скопировать", true, CopySelected);
+            if (note.Category == Vault.Template)
+                AddDetailButton("Сохранить в файл...", false, CreateFromTemplate);
+        }
+
+        AddDetailButton("Изменить", false, EditNote);
+        AddDetailButton("Удалить", false, DeleteNote);
+    }
+
+    void AddDetailButton(string text, bool primary, Action action)
+    {
+        var button = Theme.MakeButton(text, primary);
+        button.Margin = new Padding(0, 0, 8, 8);
+        button.Click += (s, e) => action();
+        detailButtons.Controls.Add(button);
     }
 
     void CopySelected()
@@ -232,25 +307,22 @@ class NotesPanel : UserControl
             clipboardSecret = password;
             clipboardTimer.Stop();
             clipboardTimer.Start();
+            Vault.Touch(note);
             StatusChanged?.Invoke("Пароль скопирован. Буфер обмена очистится через 30 секунд.");
         }
         else
         {
-            if (string.IsNullOrEmpty(note.Content))
-                return;
-            Clipboard.SetText(note.Content);
-            StatusChanged?.Invoke("Скопировано: " + note.Title);
+            CopyText(note, note.Content);
         }
-        Vault.Touch(note);
-        Fill();
     }
 
-    void AddNote()
+    void CopyText(Note note, string text)
     {
-        var note = new Note();
-        if (categoryFilter.SelectedIndex > 0)
-            note.Category = (string)categoryFilter.SelectedItem;
-        EditInDialog(note);
+        if (string.IsNullOrEmpty(text))
+            return;
+        Clipboard.SetText(text);
+        Vault.Touch(note);
+        StatusChanged?.Invoke("Скопировано: " + note.Title);
     }
 
     void EditNote()
@@ -289,9 +361,22 @@ class NotesPanel : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Шпаргалка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, "Хранилище", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         Reload();
+        SelectNote(note.Id);
+    }
+
+    void SelectNote(long id)
+    {
+        foreach (ListViewItem item in list.Items)
+        {
+            if (((Note)item.Tag).Id == id)
+            {
+                item.Selected = true;
+                item.EnsureVisible();
+            }
+        }
     }
 
     // Оригинал: оставить / ярлык / в корзину
@@ -320,7 +405,7 @@ class NotesPanel : UserControl
         if (note == null)
             return;
         string extra = note.FileName != null ? "\nСохранённый файл будет перемещён в корзину." : "";
-        if (MessageBox.Show(this, $"Удалить запись «{note.Title}»?{extra}", "Шпаргалка",
+        if (MessageBox.Show(this, $"Удалить «{note.Title}»?{extra}", "Хранилище",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
             return;
         Vault.Delete(note);
@@ -347,7 +432,7 @@ class NotesPanel : UserControl
             }
             else
             {
-                using var dialog = new FolderBrowserDialog { Description = "Куда скопировать шаблон" };
+                using var dialog = new FolderBrowserDialog { Description = "Куда положить копию шаблона" };
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
                 string target = Vault.CopyTo(note, dialog.SelectedPath);
@@ -356,7 +441,7 @@ class NotesPanel : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Шпаргалка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, "Хранилище", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         Fill();
     }
@@ -375,7 +460,7 @@ class NotesPanel : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Шпаргалка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message, "Хранилище", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         Fill();
     }

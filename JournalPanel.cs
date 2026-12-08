@@ -7,29 +7,44 @@ class JournalPanel : UserControl
     {
         Dock = DockStyle.Fill,
         View = View.Details,
-        FullRowSelect = true,
-        HideSelection = false,
-        BorderStyle = BorderStyle.None
+        HideSelection = false
+    };
+    readonly Label emptyLabel = new Label
+    {
+        Dock = DockStyle.Fill,
+        Text = "Пока пусто\r\nЗдесь появятся перемещения и удаления, сделанные в «Уборке»",
+        TextAlign = ContentAlignment.MiddleCenter,
+        Font = Theme.Large,
+        ForeColor = Theme.Muted,
+        BackColor = Theme.Surface
     };
 
     public JournalPanel()
     {
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
-        var undoButton = new Button { Text = "Отменить", AutoSize = true };
-        var refreshButton = new Button { Text = "Обновить", AutoSize = true };
+        BackColor = Theme.Background;
+        var header = Theme.MakeHeader("Журнал уборки", "Всё, что Finza переместила или удалила. Выделите записи и нажмите «Отменить».");
+
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, BackColor = Theme.Background, Padding = new Padding(0, 4, 0, 0) };
+        var undoButton = Theme.MakeButton("Отменить выделенное", true);
+        var refreshButton = Theme.MakeButton("Обновить");
         bar.Controls.Add(undoButton);
         bar.Controls.Add(refreshButton);
-        bar.Controls.Add(new Label { Text = "Выделите записи (Shift/Ctrl — несколько) и нажмите «Отменить».", AutoSize = true, Padding = new Padding(8, 6, 0, 0) });
 
+        Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
-        list.Columns.Add("Файл", 220);
-        list.Columns.Add("Действие", 110);
-        list.Columns.Add("Откуда", 300);
-        list.Columns.Add("Куда", 300);
-        list.Columns.Add("Когда", 120);
-        list.Columns.Add("Состояние", 100);
-        Controls.Add(list);
+        list.Columns.Add("Файл", 240);
+        list.Columns.Add("Что сделано", 120);
+        list.Columns.Add("Откуда", 280);
+        list.Columns.Add("Куда", 280);
+        list.Columns.Add("Когда", 130);
+        list.Columns.Add("", 100);
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8) };
+        card.Controls.Add(list);
+        card.Controls.Add(emptyLabel);
+
+        Controls.Add(card);
         Controls.Add(bar);
+        Controls.Add(header);
 
         undoButton.Click += (s, e) => UndoSelected();
         refreshButton.Click += (s, e) => Reload();
@@ -43,17 +58,19 @@ class JournalPanel : UserControl
         {
             string name = Path.GetFileName(row.Src);
             var item = new ListViewItem(name, ShellIcons.GetIndex(name, false));
-            item.SubItems.Add(row.Action == "move" ? "Перемещение" : "В корзину");
+            item.SubItems.Add(row.Action == "move" ? "Перемещён" : "В корзину");
             item.SubItems.Add(Path.GetDirectoryName(row.Src));
             item.SubItems.Add(row.Dst == null ? "Корзина" : Path.GetDirectoryName(row.Dst));
             item.SubItems.Add(ShellUtil.FormatDate(row.Time));
             item.SubItems.Add(row.Undone ? "Отменено" : "");
             if (row.Undone)
-                item.ForeColor = SystemColors.GrayText;
+                item.ForeColor = Theme.Muted;
             item.Tag = row;
             list.Items.Add(item);
         }
         list.EndUpdate();
+        list.Visible = list.Items.Count > 0;
+        emptyLabel.Visible = list.Items.Count == 0;
     }
 
     void UndoSelected()

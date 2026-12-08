@@ -23,8 +23,22 @@ class PhotosPanel : UserControl
 {
     public event Action<string> StatusChanged;
 
-    static readonly string[] Extensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".webp" };
-    const int ThumbSize = 128;
+
+    static readonly string[] AllExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".webp" };
+    static readonly string[] PhotoExtensions = { ".jpg", ".jpeg", ".png", ".heic", ".webp" };
+
+    // Где лежат не личные картинки
+    static readonly string[] SystemPaths =
+    {
+        "\\windows\\", "\\program files", "\\programdata\\", "\\appdata\\", "\\$recycle.bin\\",
+        "steamapps", "steamlibrary", "\\steam\\", "epic games", "\\games\\", "node_modules", "\\.",
+        "site-packages", "\\python", "\\cache", "\\temp\\", "\\obj\\", "\\bin\\", "\\icons\\", "\\icon\\",
+        "\\assets\\", "\\resources\\", "\\drivers\\", "\\library\\", "\\vendor\\", "\\packages\\",
+        "\\sdk\\", "\\lib\\", "\\textures\\", "\\sprites\\",
+        // папки веб- и код-проектов
+        "\\public\\", "\\dist\\", "\\build\\", "\\src\\", "\\static\\", "\\img\\", "\\tmp\\", "\\samples\\"
+    };
+    const int ThumbSize = 150;
 
     readonly ListView list = new ListView
     {
@@ -33,14 +47,25 @@ class PhotosPanel : UserControl
         VirtualMode = true,
         OwnerDraw = true,
         HideSelection = false,
-        BorderStyle = BorderStyle.None
+        BorderStyle = BorderStyle.None,
+        BackColor = Theme.Surface,
+        ShowItemToolTips = true
     };
-    readonly DateTimePicker fromDate = new DateTimePicker { Format = DateTimePickerFormat.Short, ShowCheckBox = true, Checked = false, Width = 120 };
-    readonly DateTimePicker toDate = new DateTimePicker { Format = DateTimePickerFormat.Short, ShowCheckBox = true, Checked = false, Width = 120 };
-    readonly NumericUpDown minSizeKb = new NumericUpDown { Maximum = 1000000, Width = 80, Increment = 100 };
-    readonly NumericUpDown minSide = new NumericUpDown { Maximum = 20000, Width = 80, Increment = 100 };
+    readonly Label emptyLabel = new Label
+    {
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleCenter,
+        Font = Theme.Large,
+        ForeColor = Theme.Muted,
+        BackColor = Theme.Surface,
+        Visible = false
+    };
+    readonly List<Chip> periodChips = new();
+    readonly CheckBox showSystem = new CheckBox { Text = "Все картинки", AutoSize = true, Font = Theme.Base, Margin = new Padding(12, 7, 0, 0) };
+    readonly ComboBox sizeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, Font = Theme.Base, FlatStyle = FlatStyle.Flat, Margin = new Padding(12, 4, 0, 0) };
 
     List<PhotoRow> rows = new();
+    int period;     // 0 всё, 1 месяц, 2 этот год, 3 прошлый год
     int loadVersion;
     bool loadedOnce;
 
@@ -53,32 +78,50 @@ class PhotosPanel : UserControl
 
     public PhotosPanel()
     {
-        var filters = new FlowLayoutPanel
+        BackColor = Theme.Background;
+        var header = Theme.MakeHeader("Фото", "Ваши фотографии со всех дисков, новые сверху. Иконки, картинки игр и программ скрыты.");
+
+        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Background, WrapContents = false };
+        string[] periods = { "За всё время", "За 30 дней", "В этом году", "В прошлом году" };
+        for (int i = 0; i < periods.Length; i++)
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            WrapContents = true,
-            Padding = new Padding(4)
-        };
-        var showButton = new Button { Text = "Показать", AutoSize = true };
-        filters.Controls.Add(MakeLabel("Изменён с:"));
-        filters.Controls.Add(fromDate);
-        filters.Controls.Add(MakeLabel("по:"));
-        filters.Controls.Add(toDate);
-        filters.Controls.Add(MakeLabel("Мин. размер, КБ:"));
-        filters.Controls.Add(minSizeKb);
-        filters.Controls.Add(MakeLabel("Мин. сторона, пикс.:"));
-        filters.Controls.Add(minSide);
-        filters.Controls.Add(showButton);
+            var chip = new Chip(periods[i]) { Selected = i == 0 };
+            int index = i;
+            chip.Click += (s, e) =>
+            {
+                period = index;
+                foreach (var c in periodChips)
+                    c.Selected = c == chip;
+                LoadPhotos();
+            };
+            periodChips.Add(chip);
+            filters.Controls.Add(chip);
+        }
+        sizeBox.Items.AddRange(new object[] { "Любой размер", "От 500 КБ", "От 2 МБ" });
+        sizeBox.SelectedIndex = 0;
+        filters.Controls.Add(sizeBox);
+        filters.Controls.Add(showSystem);
 
         // Размер ячейки задаёт ImageList
-        list.LargeImageList = new ImageList { ImageSize = new Size(ThumbSize, ThumbSize) };
-        Controls.Add(list);
-        Controls.Add(filters);
+        list.LargeImageList = new ImageList { ImageSize = new Size(ThumbSize, ThumbSize + 8) };
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(10) };
+        card.Controls.Add(list);
+        card.Controls.Add(emptyLabel);
 
-        showButton.Click += (s, e) => LoadPhotos();
-        list.RetrieveVirtualItem += (s, e) => e.Item = new ListViewItem(rows[e.ItemIndex].Name);
+        Controls.Add(card);
+        Controls.Add(filters);
+        Controls.Add(header);
+
+        sizeBox.SelectedIndexChanged += (s, e) => LoadPhotos();
+        showSystem.CheckedChanged += (s, e) => LoadPhotos();
+        list.RetrieveVirtualItem += (s, e) =>
+        {
+            var row = rows[e.ItemIndex];
+            e.Item = new ListViewItem(row.Name) { ToolTipText = row.Path };
+        };
         list.DrawItem += DrawPhoto;
+        list.SelectedIndexChanged += (s, e) => list.Invalidate();
+        list.VirtualItemsSelectionRangeChanged += (s, e) => list.Invalidate();
         list.DoubleClick += (s, e) =>
         {
             var row = Selected();
@@ -86,9 +129,9 @@ class PhotosPanel : UserControl
                 ShellUtil.Open(row.Path);
         };
 
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { Font = Theme.Base };
         menu.Items.Add("Открыть", null, (s, e) => { var r = Selected(); if (r != null) ShellUtil.Open(r.Path); });
-        menu.Items.Add("Показать в проводнике", null, (s, e) => { var r = Selected(); if (r != null) ShellUtil.ShowInExplorer(r.Path); });
+        menu.Items.Add("Показать в папке", null, (s, e) => { var r = Selected(); if (r != null) ShellUtil.ShowInExplorer(r.Path); });
         menu.Items.Add("Копировать путь", null, (s, e) => { var r = Selected(); if (r != null) Clipboard.SetText(r.Path); });
         menu.Opening += (s, e) => e.Cancel = Selected() == null;
         list.ContextMenuStrip = menu;
@@ -97,11 +140,6 @@ class PhotosPanel : UserControl
         var worker = new Thread(ThumbLoop) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
         worker.SetApartmentState(ApartmentState.STA);
         worker.Start();
-    }
-
-    static Label MakeLabel(string text)
-    {
-        return new Label { Text = text, AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
     }
 
     PhotoRow Selected()
@@ -116,7 +154,7 @@ class PhotosPanel : UserControl
         if (!loadedOnce)
             LoadPhotos();
         else
-            StatusChanged?.Invoke("Изображений: " + rows.Count);
+            StatusChanged?.Invoke("Фото: " + rows.Count);
     }
 
     public void ClearMemory()
@@ -141,34 +179,55 @@ class PhotosPanel : UserControl
             queued.Clear();
         }
 
-        long minSize = (long)minSizeKb.Value * 1024;
-        long? from = fromDate.Checked ? Db.ToDb(fromDate.Value.Date) : null;
-        long? to = toDate.Checked ? Db.ToDb(toDate.Value.Date.AddDays(1)) : null;
-        int side = (int)minSide.Value;
+        long minSize = sizeBox.SelectedIndex == 1 ? 500 * 1024 : sizeBox.SelectedIndex == 2 ? 2048 * 1024 : 0;
+        bool onlyMine = !showSystem.Checked;
+        if (onlyMine)
+            minSize = Math.Max(minSize, 40 * 1024);
 
-        StatusChanged?.Invoke("Загрузка списка изображений...");
-        var result = await Task.Run(() => QueryPhotos(minSize, from, to));
+        // Период
+        var now = DateTime.Now;
+        DateTime? from = null, to = null;
+        if (period == 1)
+            from = now.AddDays(-30);
+        else if (period == 2)
+            from = new DateTime(now.Year, 1, 1);
+        else if (period == 3)
+        {
+            from = new DateTime(now.Year - 1, 1, 1);
+            to = new DateTime(now.Year, 1, 1);
+        }
+
+        StatusChanged?.Invoke("Ищу фотографии...");
+        var result = await Task.Run(() => QueryPhotos(minSize, onlyMine));
         if (version != loadVersion)
             return;
-        ShowRows(result);
-        StatusChanged?.Invoke("Изображений: " + result.Count + ". Чтение EXIF...");
+        ShowRows(Filter(result, from, to, onlyMine));
 
         // EXIF и размеры — фоном, с кэшем в базе
         var progress = new Progress<int>(done =>
         {
             if (version == loadVersion)
-                StatusChanged?.Invoke($"Изображений: {result.Count}. Чтение EXIF: {done} из {result.Count}");
+                StatusChanged?.Invoke($"Читаю даты съёмки: {done} из {result.Count}");
         });
         bool finished = await Task.Run(() => FillMeta(result, () => version != loadVersion, progress));
         if (!finished || version != loadVersion)
             return;
 
-        var filtered = result
-            .Where(r => side == 0 || r.Width == 0 || Math.Max(r.Width, r.Height) >= side)
+        var filtered = Filter(result, from, to, onlyMine);
+        ShowRows(filtered);
+        StatusChanged?.Invoke("Фото: " + filtered.Count + " — по дате съёмки, новые сверху");
+    }
+
+    // Период по дате съёмки, мелкие картинки — прочь
+    static List<PhotoRow> Filter(List<PhotoRow> all, DateTime? from, DateTime? to, bool onlyMine)
+    {
+        long fromTicks = from.HasValue ? Db.ToDb(from.Value) : long.MinValue;
+        long toTicks = to.HasValue ? Db.ToDb(to.Value) : long.MaxValue;
+        return all
+            .Where(r => r.SortDate >= fromTicks && r.SortDate < toTicks)
+            .Where(r => !onlyMine || r.Width <= 0 || Math.Min(r.Width, r.Height) >= 300)
             .OrderByDescending(r => r.SortDate)
             .ToList();
-        ShowRows(filtered);
-        StatusChanged?.Invoke("Изображений: " + filtered.Count + " (по дате съёмки)");
     }
 
     void ShowRows(List<PhotoRow> result)
@@ -177,22 +236,31 @@ class PhotosPanel : UserControl
         list.SelectedIndices.Clear();
         list.VirtualListSize = rows.Count;
         list.Invalidate();
+        list.Visible = rows.Count > 0;
+        emptyLabel.Visible = rows.Count == 0;
+        emptyLabel.Text = "Фотографий не найдено\r\nПопробуйте другой период или отметьте «Все картинки»";
     }
 
-    static List<PhotoRow> QueryPhotos(long minSize, long? from, long? to)
+
+    // Период фильтруется потом — по дате съёмки
+    static List<PhotoRow> QueryPhotos(long minSize, bool onlyMine)
     {
         var result = new List<PhotoRow>();
         using var conn = Db.Open();
         using var cmd = conn.CreateCommand();
-        string exts = string.Join(",", Extensions.Select(e => "'" + e + "'"));
+        var extensions = onlyMine ? PhotoExtensions : AllExtensions;
+        string exts = string.Join(",", extensions.Select(e => "'" + e + "'"));
+        string skip = "";
+        if (onlyMine)
+        {
+            foreach (string part in SystemPaths)
+                skip += " AND lower(f.path) NOT LIKE '%" + part + "%'";
+        }
         cmd.CommandText = $@"SELECT f.path, f.name, f.size, f.mtime, m.width, m.height, m.taken, m.mtime
                              FROM files f LEFT JOIN photo_meta m ON m.path = f.path
-                             WHERE f.ext IN ({exts}) AND f.is_dir = 0 AND f.size >= $min
-                               AND f.mtime >= $from AND f.mtime < $to
+                             WHERE f.ext IN ({exts}) AND f.is_dir = 0 AND f.size >= $min {skip}
                              ORDER BY f.mtime DESC";
         cmd.Parameters.AddWithValue("$min", minSize);
-        cmd.Parameters.AddWithValue("$from", from ?? 0);
-        cmd.Parameters.AddWithValue("$to", to ?? long.MaxValue);
 
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
@@ -273,19 +341,23 @@ class PhotosPanel : UserControl
         }
     }
 
+
     void DrawPhoto(object sender, DrawListViewItemEventArgs e)
     {
         if (e.ItemIndex >= rows.Count)
             return;
+        var g = e.Graphics;
         var row = rows[e.ItemIndex];
         var bounds = e.Bounds;
-        bool selected = (e.State & ListViewItemStates.Selected) != 0;
+        bool selected = list.SelectedIndices.Contains(e.ItemIndex);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
 
-        var thumbRect = new Rectangle(bounds.X + (bounds.Width - ThumbSize) / 2, bounds.Y + 2, ThumbSize, ThumbSize);
-        var textRect = new Rectangle(bounds.X, thumbRect.Bottom + 2, bounds.Width, bounds.Bottom - thumbRect.Bottom - 2);
+        using (var back = new SolidBrush(Theme.Surface))
+            g.FillRectangle(back, bounds);
 
-        if (selected)
-            e.Graphics.FillRectangle(list.Focused ? SystemBrushes.Highlight : SystemBrushes.Control, bounds);
+        var thumbRect = new Rectangle(bounds.X + (bounds.Width - ThumbSize) / 2, bounds.Y + 4, ThumbSize, ThumbSize);
+        var textRect = new Rectangle(bounds.X, thumbRect.Bottom + 4, bounds.Width, 20);
 
         Image image;
         bool failed;
@@ -295,33 +367,37 @@ class PhotosPanel : UserControl
             failed = noThumb.Contains(row.Path);
         }
 
+        using var path = Theme.RoundRect(thumbRect, 8);
         if (image != null)
         {
-            // Вписать с сохранением пропорций
-            float scale = Math.Min((float)ThumbSize / image.Width, (float)ThumbSize / image.Height);
+            // Квадрат с обрезкой по краям
+            float scale = Math.Max((float)ThumbSize / image.Width, (float)ThumbSize / image.Height);
             int w = (int)(image.Width * scale);
             int h = (int)(image.Height * scale);
-            e.Graphics.DrawImage(image, thumbRect.X + (ThumbSize - w) / 2, thumbRect.Y + (ThumbSize - h) / 2, w, h);
+            g.SetClip(path);
+            g.DrawImage(image, thumbRect.X + (ThumbSize - w) / 2, thumbRect.Y + (ThumbSize - h) / 2, w, h);
+            g.ResetClip();
         }
         else
         {
-            int icon = ShellIcons.GetIndex(row.Name, false);
-            if (icon >= 0)
-            {
-                var size = ShellIcons.Small.ImageSize;
-                ShellIcons.Small.Draw(e.Graphics, thumbRect.X + (ThumbSize - size.Width) / 2, thumbRect.Y + (ThumbSize - size.Height) / 2, icon);
-            }
+            using var placeholder = new SolidBrush(Theme.Background);
+            g.FillPath(placeholder, path);
             if (!failed)
                 RequestThumb(row);
         }
 
-        var textColor = selected && list.Focused ? SystemColors.HighlightText : SystemColors.WindowText;
-        TextRenderer.DrawText(e.Graphics, row.Name, list.Font, textRect, textColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        if (selected)
+        {
+            using var pen = new Pen(Theme.Accent, 3);
+            g.DrawPath(pen, path);
+        }
 
-        if ((e.State & ListViewItemStates.Focused) != 0 && list.Focused)
-            ControlPaint.DrawFocusRectangle(e.Graphics, bounds);
+        // Подпись — дата съёмки или изменения
+        string caption = Db.FromDb(row.SortDate).ToString("d MMM yyyy");
+        TextRenderer.DrawText(g, caption, Theme.Small, textRect, selected ? Theme.Accent : Theme.Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.SingleLine);
     }
+
 
     // Только для видимых — DrawItem вызывается лишь для них
     void RequestThumb(PhotoRow row)
