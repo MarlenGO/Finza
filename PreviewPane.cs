@@ -109,7 +109,7 @@ class PreviewPane : RoundPanel
         nameLabel.Visible = infoLabel.Visible = buttons.Visible = exists;
         if (path == null)
         {
-            ShowMessage("Выберите файл —\r\nздесь появится его содержимое");
+            ShowMessage("");
             return;
         }
         if (!exists)

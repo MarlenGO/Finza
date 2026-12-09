@@ -1,7 +1,7 @@
 namespace Finza;
 
 // Свои категории для уборки и настройка Gemini
-class SortRulesForm : Form
+class SortRulesForm : RoundForm
 {
     readonly TextBox rulesBox = new TextBox
     {
@@ -24,9 +24,10 @@ class SortRulesForm : Form
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(780, 660);
-        MinimumSize = new Size(560, 480);
-        Padding = new Padding(20, 16, 20, 14);
+        MaximizeBox = false;
+        Size = new Size(800, 720);
+        MinimumSize = new Size(580, 540);
+        Padding = new Padding(22, 4, 22, 16);
         Font = Theme.Base;
         BackColor = Theme.Background;
 
@@ -81,8 +82,11 @@ class SortRulesForm : Form
         Controls.Add(top);
         Controls.Add(gemini);
         Controls.Add(buttons);
+        AddTitleBar(Text);
 
         rulesBox.Text = SmartSort.RulesText;
+        // Без выделения всего текста
+        Shown += (s, e) => rulesBox.Select(0, 0);
         geminiToggle.Checked = Db.GetSetting("gemini_on") == "1";
         keyBox.Text = SmartSort.GeminiKey();
         modelBox.Text = Db.GetSetting("gemini_model", SmartSort.DefaultModel);

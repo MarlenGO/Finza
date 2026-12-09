@@ -43,7 +43,7 @@ class NotesPanel : UserControl
     readonly Label detailEmpty = new Label
     {
         Dock = DockStyle.Fill,
-        Text = "Выберите запись в списке",
+        Text = "",
         TextAlign = ContentAlignment.MiddleCenter,
         ForeColor = Theme.Muted,
         BackColor = Theme.Surface
@@ -60,8 +60,7 @@ class NotesPanel : UserControl
     public NotesPanel()
     {
         BackColor = Theme.Background;
-        var header = Theme.MakeHeader("Хранилище",
-            "Пароли, команды, шаблоны и нужные файлы — в одном месте и с понятными названиями.");
+        var header = Theme.MakeHeader("Хранилище");
 
         // Что можно сохранить
         var cards = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 114, BackColor = Theme.Background, WrapContents = false };
@@ -72,7 +71,7 @@ class NotesPanel : UserControl
         AddCard(cards, Theme.GlyphFile, "Файл", "Важный файл всегда под рукой", Vault.FileItem, Theme.Teal);
 
         // Поиск и фильтр
-        var searchPanel = Theme.MakeSearchBox("Найти по названию или тегу", out searchBox);
+        var searchPanel = Theme.MakeSearchBox(out searchBox);
         searchPanel.Width = 300;
         searchPanel.Margin = new Padding(0, 0, 12, 0);
         var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background, WrapContents = false };
@@ -198,7 +197,7 @@ class NotesPanel : UserControl
         list.Visible = shown.Count > 0;
         emptyLabel.Visible = shown.Count == 0;
         emptyLabel.Text = notes.Count == 0
-            ? "Здесь пока пусто\r\n\r\nНажмите на карточку сверху, чтобы сохранить\r\nпервый пароль, команду, шаблон или файл"
+            ? "Здесь пока пусто"
             : "Ничего не найдено";
         StatusChanged?.Invoke("Записей: " + shown.Count);
         ShowSelected();

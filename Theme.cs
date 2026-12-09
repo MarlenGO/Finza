@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 
 namespace Finza;
@@ -275,20 +275,19 @@ static class Theme
     }
 
     // Крупный заголовок, как в iOS
-    public static Panel MakeHeader(string title, string subtitle)
+    public static Panel MakeHeader(string title)
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Background };
+        var panel = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Background };
         var titleLabel = MakeLabel(title, Title);
         titleLabel.Location = new Point(0, 2);
-        var subLabel = MakeLabel(subtitle, Base, Muted);
-        subLabel.Location = new Point(3, 56);
         panel.Controls.Add(titleLabel);
-        panel.Controls.Add(subLabel);
+        RoundForm.MakeDraggable(panel);
+        RoundForm.MakeDraggable(titleLabel);
         return panel;
     }
 
     // Серое поле поиска с лупой
-    public static Panel MakeSearchBox(string placeholder, out TextBox box, bool large = false, bool onCard = false)
+    public static Panel MakeSearchBox(out TextBox box, bool large = false, bool onCard = false)
     {
         Color back = onCard ? FieldOnCard : Fill;
         var panel = new RoundPanel
@@ -306,21 +305,7 @@ static class Theme
             BackColor = back,
             ForeColor = Text
         };
-        // Подсказка видна, пока поле пустое
-        var hint = new Label
-        {
-            Text = placeholder,
-            Font = box.Font,
-            ForeColor = Muted,
-            BackColor = back,
-            AutoSize = true,
-            Location = new Point(1, 0),
-            Cursor = Cursors.IBeam
-        };
-        box.Controls.Add(hint);
         var textBox = box;
-        textBox.TextChanged += (s, e) => hint.Visible = textBox.TextLength == 0;
-        hint.Click += (s, e) => textBox.Focus();
         var icon = new Label
         {
             Text = GlyphSearch,

@@ -1,6 +1,6 @@
 ﻿namespace Finza;
 
-class MainForm : Form
+class MainForm : RoundForm
 {
     readonly Indexer indexer = new Indexer();
 
@@ -17,6 +17,12 @@ class MainForm : Form
     readonly Label indexLabel = new Label { Dock = DockStyle.Top, Height = 40, Font = Theme.Small, ForeColor = Theme.Muted, Padding = new Padding(18, 0, 10, 0) };
     readonly ProgressBar progressBar = new ProgressBar { Dock = DockStyle.Top, Height = 4, Style = ProgressBarStyle.Marquee, Visible = false };
     readonly NotifyIcon tray = new NotifyIcon();
+    readonly QuickSearchForm quick = new QuickSearchForm();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     bool exiting;
     bool trayHintShown;
@@ -24,26 +30,30 @@ class MainForm : Form
     public MainForm()
     {
         Text = "Finza";
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Icon = Logo.MakeIcon(64);
         Size = new Size(1180, 740);
         MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterScreen;
         Font = Theme.Base;
         BackColor = Theme.Background;
         KeyPreview = true;
+        Padding = new Padding(4);
 
         // Боковое меню
         var sidebar = new Panel { Dock = DockStyle.Left, Width = 230, BackColor = Theme.Sidebar };
-        var logo = new Label
+        // Кнопки окна и логотип
+        var logo = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = Theme.Sidebar };
+        var lights = new TrafficLights(this, true) { Location = new Point(18, 16) };
+        logo.Controls.Add(lights);
+        var logoFont = new Font(Theme.Title.FontFamily, 17f, FontStyle.Bold);
+        logo.Paint += (s, e) =>
         {
-            Text = "Finza",
-            Font = Theme.Title,
-            ForeColor = Theme.Text,
-            Dock = DockStyle.Top,
-            Height = 78,
-            Padding = new Padding(18, 6, 0, 0),
-            TextAlign = ContentAlignment.MiddleLeft
+            Logo.Draw(e.Graphics, new Rectangle(18, 50, 36, 36));
+            TextRenderer.DrawText(e.Graphics, "Finza", logoFont, new Rectangle(64, 50, 150, 36), Theme.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         };
+        MakeDraggable(logo);
+        MakeDraggable(content);
         // Тонкая линия между меню и страницей
         var divider = new Panel { Dock = DockStyle.Right, Width = 1, BackColor = Theme.Border };
 
@@ -86,6 +96,7 @@ class MainForm : Form
         tray.Visible = true;
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Открыть", null, (s, e) => ShowFromTray());
+        trayMenu.Items.Add("Быстрый поиск   Alt+Shift+F", null, (s, e) => quick.Toggle());
         trayMenu.Items.Add("Обновить индекс", null, (s, e) => indexer.StartFullScan());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Выход", null, (s, e) => ExitApp());
@@ -110,7 +121,6 @@ class MainForm : Form
             progressBar.Visible = true;
             rescanLink.Enabled = false;
             indexLabel.Text = "Индексирую диски...";
-            searchPanel.SetIndexInfo("Идёт индексирование — результаты будут появляться по ходу.");
         });
         indexer.ScanFinished += () => BeginInvoke(() =>
         {
@@ -177,6 +187,36 @@ class MainForm : Form
             notesPanel.Reload();
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // Alt+Shift+F из любого окна
+        RegisterHotKey(Handle, 1, 0x0001 | 0x0004 | 0x4000, (uint)Keys.F);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        UnregisterHotKey(Handle, 1);
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0312 && m.WParam == (IntPtr)1)
+        {
+            quick.Toggle();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        // Развёрнуто — без полей
+        Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(4);
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         // Ctrl+F — сразу к поиску
@@ -200,7 +240,6 @@ class MainForm : Form
         string last = Db.GetSetting("last_scan");
         string when = last == null ? "" : ", обновлён " + DateTime.Parse(last).ToString("dd.MM HH:mm");
         indexLabel.Text = $"В индексе {count:N0} файлов{when}";
-        searchPanel.SetIndexInfo($"В индексе {count:N0} файлов и папок со всех выбранных дисков.");
     }
 
     void OnFirstShown()
@@ -244,7 +283,7 @@ class MainForm : Form
     {
         Show();
         if (WindowState == FormWindowState.Minimized)
-            WindowState = FormWindowState.Normal;
+            RestoreWindow();
         Activate();
     }
 

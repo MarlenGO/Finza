@@ -9,6 +9,7 @@
     <AssemblyTitle>Finza</AssemblyTitle>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
+    <ApplicationIcon>finza.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

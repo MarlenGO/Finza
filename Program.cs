@@ -3,8 +3,15 @@
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        // Собрать значок приложения
+        if (args.Length == 2 && args[0] == "--make-icon")
+        {
+            Logo.SaveIco(args[1]);
+            return;
+        }
+
         // Одна копия приложения
         using var mutex = new Mutex(true, "Finza.SingleInstance", out bool first);
         using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Finza.Show");

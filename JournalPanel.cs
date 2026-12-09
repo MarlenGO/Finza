@@ -12,7 +12,7 @@ class JournalPanel : UserControl
     readonly Label emptyLabel = new Label
     {
         Dock = DockStyle.Fill,
-        Text = "Пока пусто\r\nЗдесь появятся перемещения и удаления, сделанные в «Уборке»",
+        Text = "Пока пусто",
         TextAlign = ContentAlignment.MiddleCenter,
         Font = Theme.Large,
         ForeColor = Theme.Muted,
@@ -22,7 +22,7 @@ class JournalPanel : UserControl
     public JournalPanel()
     {
         BackColor = Theme.Background;
-        var header = Theme.MakeHeader("Журнал уборки", "Всё, что Finza переместила или удалила. Выделите записи и нажмите «Отменить».");
+        var header = Theme.MakeHeader("Журнал уборки");
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, BackColor = Theme.Background, Padding = new Padding(0, 4, 0, 0) };
         var undoButton = Theme.MakeButton("Отменить выделенное", true);

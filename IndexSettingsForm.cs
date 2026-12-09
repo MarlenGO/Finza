@@ -1,7 +1,7 @@
 ﻿namespace Finza;
 
 // Выбор дисков и папок для индекса
-class IndexSettingsForm : Form
+class IndexSettingsForm : RoundForm
 {
     readonly CheckedListBox list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
 
@@ -11,18 +11,19 @@ class IndexSettingsForm : Form
     {
         Text = "Папки для индексирования";
         StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        Resizable = false;
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(460, 360);
-        Padding = new Padding(16, 12, 16, 12);
+        Size = new Size(500, 440);
+        Padding = new Padding(20, 4, 20, 16);
 
         var label = new Label
         {
             Text = "Отметьте диски и папки, которые нужно индексировать:",
             Dock = DockStyle.Top,
-            Height = 24
+            Height = 30,
+            ForeColor = Theme.Muted
         };
 
         var buttons = new FlowLayoutPanel
@@ -35,15 +36,20 @@ class IndexSettingsForm : Form
         var ok = new PillButton("Готово", ButtonKind.Primary) { DialogResult = DialogResult.OK, Margin = new Padding(8, 0, 0, 0) };
         var cancel = new PillButton("Отмена", ButtonKind.Gray) { DialogResult = DialogResult.Cancel, Margin = new Padding(8, 0, 0, 0) };
         var add = new PillButton("Добавить папку…", ButtonKind.Tinted) { Margin = new Padding(8, 0, 0, 0) };
-        buttons.Controls.AddRange(new Control[] { cancel, ok, add });
+        buttons.Controls.AddRange(new Control[] { ok, cancel, add });
         AcceptButton = ok;
         CancelButton = cancel;
 
-        Controls.Add(list);
+        // Список на белой карточке
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(14, 10, 10, 10) };
+        card.Controls.Add(list);
+        list.BackColor = Theme.Surface;
+        Controls.Add(card);
         Controls.Add(label);
         Controls.Add(buttons);
         list.BorderStyle = BorderStyle.None;
         Theme.ApplyToForm(this);
+        AddTitleBar(Text);
 
         // Все готовые диски
         foreach (var drive in DriveInfo.GetDrives())

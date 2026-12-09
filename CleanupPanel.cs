@@ -51,7 +51,7 @@ class CleanupPanel : UserControl
     public CleanupPanel()
     {
         BackColor = Theme.Background;
-        var header = Theme.MakeHeader("Уборка", "Порядок в Загрузках и на Рабочем столе. Любое действие можно отменить в «Журнале уборки».");
+        var header = Theme.MakeHeader("Уборка");
 
         // Папка и подсветка старых
         var folderRow = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background };
@@ -86,7 +86,7 @@ class CleanupPanel : UserControl
         list.SmallImageList = ShellIcons.Small;
         var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
         card.Controls.Add(list);
-        var gap = new Panel { Dock = DockStyle.Right, Width = 12, BackColor = Theme.Background };
+        var gap = new PreviewSplitter(preview, "preview_width");
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
         body.Controls.Add(card);
         body.Controls.Add(gap);

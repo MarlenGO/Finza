@@ -87,7 +87,7 @@ class PhotosPanel : UserControl
     public PhotosPanel()
     {
         BackColor = Theme.Background;
-        var header = Theme.MakeHeader("Фото", "Ваши фото и скриншоты со всех дисков. Картинки программ и проектов — в «Все картинки».");
+        var header = Theme.MakeHeader("Фото");
 
         var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background, WrapContents = false };
         mineSwitch.Margin = new Padding(0, 0, 20, 0);
@@ -234,7 +234,7 @@ class PhotosPanel : UserControl
         list.Invalidate();
         list.Visible = rows.Count > 0;
         emptyLabel.Visible = rows.Count == 0;
-        emptyLabel.Text = "Фотографий не найдено\r\nПопробуйте другой период или переключитесь на «Все картинки»";
+        emptyLabel.Text = "Ничего не найдено";
     }
 
 

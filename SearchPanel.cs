@@ -1,4 +1,4 @@
-﻿namespace Finza;
+namespace Finza;
 
 class FileRow
 {
@@ -54,14 +54,13 @@ class SearchPanel : UserControl
     int sortColumn = -1;
     bool sortDesc;
     string typeFilter;
-    string indexInfo = "";
 
     public SearchPanel()
     {
         BackColor = Theme.Background;
 
-        var header = Theme.MakeHeader("Поиск", "Находит файлы и папки на всех дисках — даже там, куда не заглядывает поиск Windows.");
-        var boxPanel = Theme.MakeSearchBox("Что ищем? Например: steamapps, договор, отчёт 2024", out searchBox, true);
+        var header = Theme.MakeHeader("Поиск");
+        var boxPanel = Theme.MakeSearchBox(out searchBox, true);
         boxPanel.Dock = DockStyle.Fill;
         // Строка поиска и диски справа
         var boxRow = new Panel { Dock = DockStyle.Top, Height = 42, BackColor = Theme.Background };
@@ -90,7 +89,7 @@ class SearchPanel : UserControl
         card.Controls.Add(list);
         card.Controls.Add(emptyLabel);
         var spacer = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Theme.Background };
-        var gap = new Panel { Dock = DockStyle.Right, Width = 12, BackColor = Theme.Background };
+        var gap = new PreviewSplitter(preview, "preview_width");
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
         body.Controls.Add(card);
         body.Controls.Add(gap);
@@ -176,13 +175,6 @@ class SearchPanel : UserControl
         Search();
     }
 
-    public void SetIndexInfo(string text)
-    {
-        indexInfo = text;
-        if (rows.Count == 0)
-            UpdateEmptyText(searchBox.Text.Trim());
-    }
-
     public void UpdateDrives()
     {
         // Сегменты: все диски и каждый корень
@@ -258,9 +250,7 @@ class SearchPanel : UserControl
 
     void UpdateEmptyText(string text)
     {
-        emptyLabel.Text = text.Length == 0
-            ? "Начните вводить имя файла или папки\r\nМожно несколько слов: «отчёт 2024»\r\n\r\n" + indexInfo
-            : $"По запросу «{text}» ничего не нашлось\r\nПопробуйте часть слова или другой фильтр";
+        emptyLabel.Text = text.Length == 0 ? "" : "Ничего не найдено";
     }
 
     static string[] ExtsFor(string filter) => filter switch
@@ -275,7 +265,7 @@ class SearchPanel : UserControl
     };
 
     // Каждое слово должно быть в имени
-    static List<FileRow> Query(string text, string scope, string filter)
+    public static List<FileRow> Query(string text, string scope, string filter)
     {
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var longWords = words.Where(w => w.Length >= 3).ToList();
