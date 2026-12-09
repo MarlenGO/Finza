@@ -35,7 +35,7 @@ static class ShellIcons
     public static readonly ImageList Small = new ImageList
     {
         ColorDepth = ColorDepth.Depth32Bit,
-        ImageSize = new Size(SystemInformation.SmallIconSize.Width, SystemInformation.SmallIconSize.Height + 14)
+        ImageSize = new Size(SystemInformation.SmallIconSize.Width, SystemInformation.SmallIconSize.Height + 20)
     };
 
     // Иконка по центру высокой ячейки — строки списков выше
@@ -201,16 +201,29 @@ static class ShellUtil
         Process.Start("explorer.exe", "/select,\"" + path + "\"");
     }
 
-    // Как в Проводнике: размер в КБ
+    // Коротко: 12 КБ, 3,4 МБ, 1,2 ГБ
     public static string FormatSize(long size)
     {
-        long kb = (size + 1023) / 1024;
-        return kb.ToString("N0") + " КБ";
+        if (size < 1024)
+            return size + " Б";
+        if (size < 1024 * 1024)
+            return (size / 1024.0).ToString("0") + " КБ";
+        if (size < 1024L * 1024 * 1024)
+            return (size / 1024.0 / 1024).ToString("0.#") + " МБ";
+        return (size / 1024.0 / 1024 / 1024).ToString("0.##") + " ГБ";
     }
 
+    // Сегодня, 14:05 / Вчера / 3 дек. 2026
     public static string FormatDate(DateTime time)
     {
-        return time.ToString("dd.MM.yyyy HH:mm");
+        var today = DateTime.Today;
+        if (time.Date == today)
+            return "Сегодня, " + time.ToString("HH:mm");
+        if (time.Date == today.AddDays(-1))
+            return "Вчера, " + time.ToString("HH:mm");
+        if (time.Year == today.Year)
+            return time.ToString("d MMM, HH:mm");
+        return time.ToString("d MMM yyyy");
     }
 
     // Свободное имя: "файл (2).txt"

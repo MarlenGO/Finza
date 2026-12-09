@@ -15,8 +15,8 @@ class IndexSettingsForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(420, 320);
-        Padding = new Padding(10);
+        ClientSize = new Size(460, 360);
+        Padding = new Padding(16, 12, 16, 12);
 
         var label = new Label
         {
@@ -32,9 +32,9 @@ class IndexSettingsForm : Form
             Height = 48,
             Padding = new Padding(0, 8, 0, 0)
         };
-        var ok = new Button { Text = "ОК", DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel };
-        var add = new Button { Text = "Добавить папку...", AutoSize = true };
+        var ok = new PillButton("Готово", ButtonKind.Primary) { DialogResult = DialogResult.OK, Margin = new Padding(8, 0, 0, 0) };
+        var cancel = new PillButton("Отмена", ButtonKind.Gray) { DialogResult = DialogResult.Cancel, Margin = new Padding(8, 0, 0, 0) };
+        var add = new PillButton("Добавить папку…", ButtonKind.Tinted) { Margin = new Padding(8, 0, 0, 0) };
         buttons.Controls.AddRange(new Control[] { cancel, ok, add });
         AcceptButton = ok;
         CancelButton = cancel;
@@ -42,9 +42,8 @@ class IndexSettingsForm : Form
         Controls.Add(list);
         Controls.Add(label);
         Controls.Add(buttons);
-        list.BorderStyle = BorderStyle.FixedSingle;
+        list.BorderStyle = BorderStyle.None;
         Theme.ApplyToForm(this);
-        add.MinimumSize = new Size(0, 34);
 
         // Все готовые диски
         foreach (var drive in DriveInfo.GetDrives())

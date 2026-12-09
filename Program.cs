@@ -15,6 +15,8 @@ static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        // Кодировка 1251 для старых текстов
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         Db.Init();
 
         var form = new MainForm();

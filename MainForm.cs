@@ -4,7 +4,7 @@ class MainForm : Form
 {
     readonly Indexer indexer = new Indexer();
 
-    readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 8) };
+    readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(30, 22, 26, 6) };
     readonly Label statusLabel = new Label { Dock = DockStyle.Bottom, Height = 26, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
     readonly SearchPanel searchPanel = new SearchPanel { Dock = DockStyle.Fill };
@@ -33,24 +33,26 @@ class MainForm : Form
         KeyPreview = true;
 
         // Боковое меню
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 220, BackColor = Theme.Sidebar };
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = 230, BackColor = Theme.Sidebar };
         var logo = new Label
         {
             Text = "Finza",
-            Font = new Font("Segoe UI Semibold", 20f),
-            ForeColor = Theme.Accent,
+            Font = Theme.Title,
+            ForeColor = Theme.Text,
             Dock = DockStyle.Top,
-            Height = 72,
-            Padding = new Padding(18, 0, 0, 0),
+            Height = 78,
+            Padding = new Padding(18, 6, 0, 0),
             TextAlign = ContentAlignment.MiddleLeft
         };
+        // Тонкая линия между меню и страницей
+        var divider = new Panel { Dock = DockStyle.Right, Width = 1, BackColor = Theme.Border };
 
         var navHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar };
-        AddNav(Theme.GlyphSearch, "Поиск", searchPanel);
-        AddNav(Theme.GlyphPhoto, "Фото", photosPanel);
-        AddNav(Theme.GlyphBroom, "Уборка", cleanupPanel);
-        AddNav(Theme.GlyphHistory, "Журнал уборки", journalPanel);
-        AddNav(Theme.GlyphVault, "Хранилище", notesPanel);
+        AddNav(Theme.GlyphSearch, "Поиск", searchPanel, Theme.Accent);
+        AddNav(Theme.GlyphPhoto, "Фото", photosPanel, Theme.Pink);
+        AddNav(Theme.GlyphBroom, "Уборка", cleanupPanel, Theme.Purple);
+        AddNav(Theme.GlyphHistory, "Журнал уборки", journalPanel, Theme.Gray);
+        AddNav(Theme.GlyphVault, "Хранилище", notesPanel, Theme.Green);
         // Dock=Top кладёт последний сверху
         for (int i = nav.Count - 1; i >= 0; i--)
             navHost.Controls.Add(nav[i].Button);
@@ -66,6 +68,7 @@ class MainForm : Form
         sidebar.Controls.Add(navHost);
         sidebar.Controls.Add(bottom);
         sidebar.Controls.Add(logo);
+        sidebar.Controls.Add(divider);
 
         foreach (Control page in new Control[] { searchPanel, photosPanel, cleanupPanel, journalPanel, notesPanel })
         {
@@ -130,9 +133,9 @@ class MainForm : Form
         });
     }
 
-    void AddNav(string glyph, string text, Control page)
+    void AddNav(string glyph, string text, Control page, Color color)
     {
-        var button = new NavButton(glyph, text);
+        var button = new NavButton(glyph, text, color);
         button.Click += (s, e) => SelectPage(page);
         nav.Add((button, page));
     }
@@ -148,7 +151,8 @@ class MainForm : Form
             Padding = new Padding(18, 0, 0, 0),
             LinkColor = Theme.Accent,
             ActiveLinkColor = Theme.AccentDark,
-            LinkBehavior = LinkBehavior.HoverUnderline
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            BackColor = Theme.Sidebar
         };
     }
 

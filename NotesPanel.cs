@@ -8,7 +8,8 @@ class NotesPanel : UserControl
     public event Action<string> StatusChanged;
 
     readonly TextBox searchBox;
-    readonly List<(Chip Chip, string Category)> chips = new();
+    static readonly string[] FilterCategories = { null, Vault.Password, Vault.Code, Vault.Template, Vault.FileItem };
+    readonly Segmented categorySwitch = new Segmented("Все", "Пароли", "Код", "Шаблоны", "Файлы");
     readonly ListView list = new ListView
     {
         Dock = DockStyle.Fill,
@@ -26,7 +27,7 @@ class NotesPanel : UserControl
     };
 
     // Карточка выбранной записи
-    readonly Label detailTitle = new Label { Dock = DockStyle.Top, Height = 34, Font = new Font("Segoe UI Semibold", 14f), ForeColor = Theme.Text, AutoEllipsis = true };
+    readonly Label detailTitle = new Label { Dock = DockStyle.Top, Height = 34, Font = Theme.Headline, ForeColor = Theme.Text, AutoEllipsis = true };
     readonly Label detailInfo = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted };
     readonly TextBox detailText = new TextBox
     {
@@ -36,7 +37,7 @@ class NotesPanel : UserControl
         BorderStyle = BorderStyle.None,
         ScrollBars = ScrollBars.Vertical,
         Font = Theme.Mono,
-        BackColor = Theme.Background
+        BackColor = Theme.FieldOnCard
     };
     readonly FlowLayoutPanel detailButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 92, BackColor = Theme.Surface, Padding = new Padding(0, 10, 0, 0) };
     readonly Label detailEmpty = new Label
@@ -65,23 +66,23 @@ class NotesPanel : UserControl
         // Что можно сохранить
         var cards = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 114, BackColor = Theme.Background, WrapContents = false };
         Theme.StretchCards(cards, 4);
-        AddCard(cards, Theme.GlyphKey, "Пароль", "Зашифрован, виден только вам", Vault.Password);
-        AddCard(cards, Theme.GlyphCode, "Код", "Команды и куски кода под рукой", Vault.Code);
-        AddCard(cards, Theme.GlyphTemplate, "Шаблон", "Заготовка: копия в один клик", Vault.Template);
-        AddCard(cards, Theme.GlyphFile, "Файл", "Нужный файл с понятным именем", Vault.FileItem);
+        AddCard(cards, Theme.GlyphKey, "Пароль", "Зашифрован, виден только вам", Vault.Password, Theme.Green);
+        AddCard(cards, Theme.GlyphCode, "Код", "Команды и куски кода под рукой", Vault.Code, Theme.Indigo);
+        AddCard(cards, Theme.GlyphTemplate, "Шаблон", "Заготовка: копия в один клик", Vault.Template, Theme.Orange);
+        AddCard(cards, Theme.GlyphFile, "Файл", "Важный файл всегда под рукой", Vault.FileItem, Theme.Teal);
 
         // Поиск и фильтр
         var searchPanel = Theme.MakeSearchBox("Найти по названию или тегу", out searchBox);
         searchPanel.Width = 300;
         searchPanel.Margin = new Padding(0, 0, 12, 0);
-        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Background, WrapContents = false };
+        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background, WrapContents = false };
         filters.Controls.Add(searchPanel);
-        AddChip(filters, "Все", null);
-        AddChip(filters, "Пароли", Vault.Password);
-        AddChip(filters, "Код", Vault.Code);
-        AddChip(filters, "Шаблоны", Vault.Template);
-        AddChip(filters, "Файлы", Vault.FileItem);
-        chips[0].Chip.Selected = true;
+        filters.Controls.Add(categorySwitch);
+        categorySwitch.Changed += i =>
+        {
+            categoryFilter = FilterCategories[i];
+            Fill();
+        };
 
         // Список слева
         Theme.StyleList(list);
@@ -90,7 +91,7 @@ class NotesPanel : UserControl
         list.Columns.Add("Что это", 90);
         list.Columns.Add("Теги", 150);
         list.Columns.Add("Использовано", 120);
-        var listCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8) };
+        var listCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
         listCard.Controls.Add(list);
         listCard.Controls.Add(emptyLabel);
 
@@ -145,25 +146,11 @@ class NotesPanel : UserControl
         ShowSelected();
     }
 
-    void AddCard(FlowLayoutPanel panel, string glyph, string title, string description, string category)
+    void AddCard(FlowLayoutPanel panel, string glyph, string title, string description, string category, Color color)
     {
-        var card = new ActionCard(glyph, "+ " + title, description);
+        var card = new ActionCard(glyph, "+ " + title, description, color);
         card.Click += (s, e) => EditInDialog(new Note { Category = category });
         panel.Controls.Add(card);
-    }
-
-    void AddChip(FlowLayoutPanel panel, string text, string category)
-    {
-        var chip = new Chip(text) { Margin = new Padding(0, 2, 6, 0) };
-        chip.Click += (s, e) =>
-        {
-            foreach (var c in chips)
-                c.Chip.Selected = c.Chip == chip;
-            categoryFilter = category;
-            Fill();
-        };
-        chips.Add((chip, category));
-        panel.Controls.Add(chip);
     }
 
     Note Selected()

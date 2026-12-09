@@ -26,8 +26,12 @@ class SearchPanel : UserControl
     public event Action<string> StatusChanged;
 
     readonly TextBox searchBox;
-    readonly ComboBox driveBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 152, Font = Theme.Base, FlatStyle = FlatStyle.Flat };
-    readonly List<(Chip Chip, string Filter)> chips = new();
+    static readonly string[] Filters = { null, "dir", "doc", "img", "video", "zip", "exe" };
+    readonly Segmented typeSwitch = new Segmented("Всё", "Папки", "Документы", "Картинки", "Видео", "Архивы", "Программы");
+    readonly Panel driveHolder = new Panel { Dock = DockStyle.Right, Width = 10, BackColor = Theme.Background };
+    readonly PreviewPane preview = new PreviewPane { Dock = DockStyle.Right };
+    Segmented driveSwitch;
+    List<string> drives = new();
     readonly ListView list = new ListView
     {
         Dock = DockStyle.Fill,
@@ -58,51 +62,53 @@ class SearchPanel : UserControl
 
         var header = Theme.MakeHeader("Поиск", "Находит файлы и папки на всех дисках — даже там, куда не заглядывает поиск Windows.");
         var boxPanel = Theme.MakeSearchBox("Что ищем? Например: steamapps, договор, отчёт 2024", out searchBox, true);
-        boxPanel.Dock = DockStyle.Top;
+        boxPanel.Dock = DockStyle.Fill;
+        // Строка поиска и диски справа
+        var boxRow = new Panel { Dock = DockStyle.Top, Height = 42, BackColor = Theme.Background };
+        boxRow.Controls.Add(boxPanel);
+        boxRow.Controls.Add(driveHolder);
 
         // Фильтры по типу и диску
-        var filters = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 0), BackColor = Theme.Background, WrapContents = false };
-        AddChip(filters, "Всё", null);
-        AddChip(filters, "Папки", "dir");
-        AddChip(filters, "Документы", "doc");
-        AddChip(filters, "Картинки", "img");
-        AddChip(filters, "Видео", "video");
-        AddChip(filters, "Архивы", "zip");
-        AddChip(filters, "Программы", "exe");
-        chips[0].Chip.Selected = true;
-        // Диск — справа от чипов
-        driveBox.Dock = DockStyle.Right;
-        var driveHolder = new Panel { Dock = DockStyle.Right, Width = 160, Padding = new Padding(8, 13, 0, 0), BackColor = Theme.Background };
-        driveHolder.Controls.Add(driveBox);
-        var filterRow = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Background };
+        var filters = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 12, 0, 0), BackColor = Theme.Background, WrapContents = false };
+        filters.Controls.Add(typeSwitch);
+        typeSwitch.Changed += i =>
+        {
+            typeFilter = Filters[i];
+            Search();
+        };
+        var filterRow = new Panel { Dock = DockStyle.Top, Height = 54, BackColor = Theme.Background };
         filterRow.Controls.Add(filters);
-        filterRow.Controls.Add(driveHolder);
 
         Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
-        list.Columns.Add("Имя", 300);
-        list.Columns.Add("Папка", 400);
-        list.Columns.Add("Изменён", 130);
-        list.Columns.Add("Размер", 100, HorizontalAlignment.Right);
+        list.Columns.Add("Имя", 280);
+        list.Columns.Add("Изменён", 140);
+        list.Columns.Add("Размер", 90, HorizontalAlignment.Right);
+        list.Columns.Add("Папка", 300);
 
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8) };
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
         card.Controls.Add(list);
         card.Controls.Add(emptyLabel);
-        var spacer = new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Theme.Background };
+        var spacer = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Theme.Background };
+        var gap = new Panel { Dock = DockStyle.Right, Width = 12, BackColor = Theme.Background };
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        body.Controls.Add(card);
+        body.Controls.Add(gap);
+        body.Controls.Add(preview);
 
-        Controls.Add(card);
+        Controls.Add(body);
         Controls.Add(spacer);
         Controls.Add(filterRow);
-        Controls.Add(boxPanel);
+        Controls.Add(boxRow);
         Controls.Add(header);
 
         list.RetrieveVirtualItem += (s, e) =>
         {
             var row = rows[e.ItemIndex];
             var item = new ListViewItem(row.Name, ShellIcons.GetIndex(row.Name, row.IsDir));
-            item.SubItems.Add(System.IO.Path.GetDirectoryName(row.Path) ?? "");
             item.SubItems.Add(ShellUtil.FormatDate(row.Modified));
             item.SubItems.Add(row.IsDir ? "" : ShellUtil.FormatSize(row.Size));
+            item.SubItems.Add(System.IO.Path.GetDirectoryName(row.Path) ?? "");
             e.Item = item;
         };
         list.DoubleClick += (s, e) => OpenSelected();
@@ -112,6 +118,8 @@ class SearchPanel : UserControl
                 OpenSelected();
         };
         list.ColumnClick += (s, e) => SortBy(e.Column);
+        list.SelectedIndexChanged += (s, e) => preview.ShowFile(Selected()?.Path);
+        list.VirtualItemsSelectionRangeChanged += (s, e) => preview.ShowFile(Selected()?.Path);
 
         var menu = new ContextMenuStrip { Font = Theme.Base };
         menu.Items.Add("Открыть", null, (s, e) => OpenSelected());
@@ -157,23 +165,8 @@ class SearchPanel : UserControl
             timer.Stop();
             Search();
         };
-        driveBox.SelectedIndexChanged += (s, e) => Search();
 
         ShowRows(new List<FileRow>(), "");
-    }
-
-    void AddChip(FlowLayoutPanel panel, string text, string filter)
-    {
-        var chip = new Chip(text);
-        chip.Click += (s, e) =>
-        {
-            foreach (var c in chips)
-                c.Chip.Selected = c.Chip == chip;
-            typeFilter = filter;
-            Search();
-        };
-        chips.Add((chip, filter));
-        panel.Controls.Add(chip);
     }
 
     public void Activate()
@@ -192,11 +185,16 @@ class SearchPanel : UserControl
 
     public void UpdateDrives()
     {
-        driveBox.Items.Clear();
-        driveBox.Items.Add("На всех дисках");
-        foreach (string root in Indexer.GetRoots())
-            driveBox.Items.Add(root);
-        driveBox.SelectedIndex = 0;
+        // Сегменты: все диски и каждый корень
+        drives = Indexer.GetRoots();
+        driveHolder.Controls.Clear();
+        var names = drives.Select(r => r.Length <= 3 ? r.TrimEnd('\\') : Path.GetFileName(r.TrimEnd('\\'))).Prepend("Все диски").ToArray();
+        driveSwitch = new Segmented(names) { Dock = DockStyle.Right };
+        driveSwitch.Changed += i => Search();
+        driveHolder.Width = drives.Count == 0 ? 0 : driveSwitch.Width + 10;
+        driveHolder.Padding = new Padding(10, 5, 0, 5);
+        if (drives.Count > 0)
+            driveHolder.Controls.Add(driveSwitch);
     }
 
     FileRow Selected()
@@ -224,7 +222,7 @@ class SearchPanel : UserControl
             return;
         }
 
-        string scope = driveBox.SelectedIndex > 0 ? (string)driveBox.SelectedItem : null;
+        string scope = driveSwitch != null && driveSwitch.SelectedIndex > 0 ? drives[driveSwitch.SelectedIndex - 1] : null;
         string filter = typeFilter;
         List<FileRow> result;
         try
@@ -250,6 +248,7 @@ class SearchPanel : UserControl
         rows = result;
         sortColumn = -1;
         list.SelectedIndices.Clear();
+        preview.ShowFile(null);
         list.VirtualListSize = rows.Count;
         list.Invalidate();
         list.Visible = rows.Count > 0;
@@ -354,9 +353,9 @@ class SearchPanel : UserControl
 
         Comparison<FileRow> compare = column switch
         {
-            1 => (a, b) => string.Compare(a.Path, b.Path, StringComparison.CurrentCultureIgnoreCase),
-            2 => (a, b) => a.Modified.CompareTo(b.Modified),
-            3 => (a, b) => a.Size.CompareTo(b.Size),
+            1 => (a, b) => a.Modified.CompareTo(b.Modified),
+            2 => (a, b) => a.Size.CompareTo(b.Size),
+            3 => (a, b) => string.Compare(a.Path, b.Path, StringComparison.CurrentCultureIgnoreCase),
             _ => (a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase)
         };
         rows.Sort(compare);

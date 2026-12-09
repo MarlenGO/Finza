@@ -57,7 +57,7 @@ class NoteForm : Form
         ShowInTaskbar = false;
         ClientSize = new Size(600, 480);
         MinimumSize = new Size(420, 360);
-        Padding = new Padding(10);
+        Padding = new Padding(16, 12, 16, 12);
 
         var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
@@ -89,12 +89,12 @@ class NoteForm : Form
         textPanel.Controls.Add(textBox);
         textPanel.Controls.Add(modePanel);
 
-        var sourceRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 32, ColumnCount = 3 };
+        var sourceRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 40, ColumnCount = 3 };
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var pickFile = new Button { Text = "Файл...", AutoSize = true };
-        var pickFolder = new Button { Text = "Папка...", AutoSize = true };
+        var pickFile = new PillButton("Файл…", ButtonKind.Tinted) { Margin = new Padding(8, 0, 0, 0) };
+        var pickFolder = new PillButton("Папка…", ButtonKind.Tinted) { Margin = new Padding(8, 0, 0, 0) };
         sourceRow.Controls.Add(sourceBox, 0, 0);
         sourceRow.Controls.Add(pickFile, 1, 0);
         sourceRow.Controls.Add(pickFolder, 2, 0);
@@ -110,8 +110,8 @@ class NoteForm : Form
         contentHost.Controls.Add(textPanel);
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 48, Padding = new Padding(0, 8, 0, 0) };
-        var ok = new Button { Text = "ОК" };
-        var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel };
+        var ok = new PillButton("Сохранить", ButtonKind.Primary) { Margin = new Padding(8, 0, 0, 0) };
+        var cancel = new PillButton("Отмена", ButtonKind.Gray) { DialogResult = DialogResult.Cancel, Margin = new Padding(8, 0, 0, 0) };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(ok);
         CancelButton = cancel;
@@ -157,11 +157,6 @@ class NoteForm : Form
         ok.Click += (s, e) => Accept();
         UpdateLayout();
         Theme.ApplyToForm(this);
-        ok.Text = "Сохранить";
-        ok.BackColor = Theme.Accent;
-        ok.ForeColor = Color.White;
-        ok.FlatAppearance.BorderColor = Theme.Accent;
-        ok.FlatAppearance.MouseOverBackColor = Theme.AccentDark;
     }
 
     static Label MakeLabel(string text)
