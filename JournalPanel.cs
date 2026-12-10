@@ -3,85 +3,123 @@
 // Журнал уборки с отменой
 class JournalPanel : UserControl
 {
+    public event Action<string> StatusChanged;
+
     readonly ListView list = new ListView
     {
         Dock = DockStyle.Fill,
         View = View.Details,
         HideSelection = false
     };
-    readonly Label emptyLabel = new Label
-    {
-        Dock = DockStyle.Fill,
-        Text = "Пока пусто",
-        TextAlign = ContentAlignment.MiddleCenter,
-        Font = Theme.Large,
-        ForeColor = Theme.Muted,
-        BackColor = Theme.Surface
-    };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphHistory) { Text = "Журнал пуст" };
+    readonly PillButton undoButton = new PillButton("Вернуть на место", ButtonKind.Primary) { Glyph = Theme.GlyphUndo, Enabled = false };
 
     public JournalPanel()
     {
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Журнал уборки");
-
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, BackColor = Theme.Background };
-        var undoButton = Theme.MakeButton("Вернуть на место", true);
-        var refreshButton = new PillButton("Обновить", ButtonKind.Gray);
-        bar.Controls.Add(undoButton);
-        bar.Controls.Add(refreshButton);
+        var refreshButton = new PillButton("", ButtonKind.Subtle) { Glyph = Theme.GlyphRefresh };
+        Theme.Tip(refreshButton, "Обновить");
+        header.AddAction(undoButton);
+        header.AddAction(refreshButton);
 
         Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
         list.Columns.Add("Файл", 240);
-        list.Columns.Add("Что сделано", 120);
-        list.Columns.Add("Откуда", 280);
-        list.Columns.Add("Куда", 280);
-        list.Columns.Add("Когда", 130);
-        list.Columns.Add("", 100);
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(new ScrollHost(list));
-        card.Controls.Add(emptyLabel);
+        list.Columns.Add("Действие", 120);
+        list.Columns.Add("Откуда", 260);
+        list.Columns.Add("Куда", 260);
+        list.Columns.Add("Время", 90);
+        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        listHost.Controls.Add(new ScrollHost(list));
+        listHost.Controls.Add(emptyLabel);
 
-        Controls.Add(card);
-        Controls.Add(bar);
+        Controls.Add(listHost);
         Controls.Add(header);
 
         undoButton.Click += (s, e) => UndoSelected();
-        // Активна только при выборе
-        undoButton.Enabled = false;
-        list.SelectedIndexChanged += (s, e) => undoButton.Enabled = list.SelectedItems.Count > 0;
+        // Активна, если есть что вернуть
+        list.SelectedIndexChanged += (s, e) =>
+        {
+            int count = Selected().Count;
+            undoButton.Enabled = count > 0;
+            undoButton.Text = count > 1 ? $"Вернуть на место: {count}" : "Вернуть на место";
+        };
+        list.DoubleClick += (s, e) => UndoSelected();
         refreshButton.Click += (s, e) => Reload();
+
+        var menu = new ContextMenuStrip();
+        menu.Opening += (s, e) =>
+        {
+            menu.Items.Clear();
+            var item = list.SelectedItems.Count > 0 ? (JournalRow)list.SelectedItems[0].Tag : null;
+            if (item == null)
+            {
+                e.Cancel = true;
+                return;
+            }
+            menu.Items.Add("Вернуть на место", null, (s2, e2) => UndoSelected()).Enabled = Selected().Count > 0;
+            string where = item.Undone ? item.Src : item.Dst;
+            if (where != null)
+                menu.Items.Add("Показать в папке", null, (s2, e2) => ShellUtil.ShowInExplorer(where));
+            menu.Items.Add("Копировать путь", null, (s2, e2) => Clipboard.SetText(where ?? item.Src));
+        };
+        list.ContextMenuStrip = menu;
+    }
+
+    // Выделенные, которые ещё можно вернуть
+    List<JournalRow> Selected()
+    {
+        return list.SelectedItems.Cast<ListViewItem>()
+            .Select(i => (JournalRow)i.Tag)
+            .Where(r => !r.Undone)
+            .ToList();
     }
 
     public void Reload()
     {
         list.BeginUpdate();
         list.Items.Clear();
+        list.Groups.Clear();
+        var groups = new Dictionary<DateTime, ListViewGroup>();
+        int active = 0;
         foreach (var row in Journal.Load())
         {
+            // Хронология по дням
+            var day = row.Time.Date;
+            if (!groups.TryGetValue(day, out var group))
+            {
+                string date = ShellUtil.FormatDate(row.Time);
+                int comma = date.IndexOf(',');
+                group = new ListViewGroup(comma > 0 ? date[..comma] : date);
+                groups[day] = group;
+                list.Groups.Add(group);
+            }
             string name = Path.GetFileName(row.Src);
-            var item = new ListViewItem(name, ShellIcons.GetIndex(name, false));
-            item.SubItems.Add(row.Action == "move" ? "Перемещён" : "В корзину");
+            var item = new ListViewItem(name, ShellIcons.GetIndex(name, false), group);
+            string action = row.Action == "move" ? "Перемещён" : "В корзину";
+            item.SubItems.Add(row.Undone ? "Возвращён" : action);
             item.SubItems.Add(Path.GetDirectoryName(row.Src));
             item.SubItems.Add(row.Dst == null ? "Корзина" : Path.GetDirectoryName(row.Dst));
-            item.SubItems.Add(ShellUtil.FormatDate(row.Time));
-            item.SubItems.Add(row.Undone ? "Отменено" : "");
+            item.SubItems.Add(row.Time.ToString("HH:mm"));
             if (row.Undone)
                 item.ForeColor = Theme.Muted;
+            else
+                active++;
             item.Tag = row;
             list.Items.Add(item);
         }
         list.EndUpdate();
+        Theme.FitColumns(list);
         list.Parent.Visible = list.Items.Count > 0;
         emptyLabel.Visible = list.Items.Count == 0;
+        undoButton.Enabled = false;
+        StatusChanged?.Invoke(list.Items.Count == 0 ? "" : $"Записей: {list.Items.Count}, можно вернуть: {active}");
     }
 
     void UndoSelected()
     {
-        var rows = list.SelectedItems.Cast<ListViewItem>()
-            .Select(i => (JournalRow)i.Tag)
-            .Where(r => !r.Undone)
-            .ToList();
+        var rows = Selected();
         if (rows.Count == 0)
             return;
 
@@ -93,8 +131,8 @@ class JournalPanel : UserControl
                 errors.Add(Path.GetFileName(row.Src) + ": " + error);
         }
         Reload();
+        StatusChanged?.Invoke($"Возвращено: {rows.Count - errors.Count}");
         if (errors.Count > 0)
-            MessageBox.Show(this, string.Join("\n", errors.Take(15)), "Не всё удалось отменить",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Dialog.Info(this, "Не всё удалось вернуть", string.Join("\n", errors.Take(15)));
     }
 }

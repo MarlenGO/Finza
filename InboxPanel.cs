@@ -8,25 +8,24 @@ class InboxPanel : UserControl
     static readonly string[] TypeKeys = { null, "doc", "img", "video", "zip", "exe" };
 
     readonly Segmented statusSwitch = new Segmented("Новые", "Отложенные", "Избранное", "Все");
-    readonly Segmented dateSwitch = new Segmented("Сегодня", "7 дней", "30 дней", "Всё время");
-    readonly Segmented typeSwitch = new Segmented("Все типы", "Документы", "Картинки", "Видео", "Архивы", "Программы");
-    readonly Panel folderHolder = new Panel { Dock = DockStyle.Right, BackColor = Theme.Background };
+    readonly Choice dateSwitch = new Choice("Появились", "Сегодня", "7 дней", "30 дней", "Всё время") { DefaultIndex = 3 };
+    readonly Choice typeSwitch = new Choice("Тип", "Все", "Документы", "Картинки", "Видео", "Архивы", "Программы");
+    readonly Choice folderSwitch = new Choice("Папка", "Все") { Visible = false };
     readonly PillButton sortButton = new PillButton("Разобрать по категориям", ButtonKind.Primary);
     readonly PillButton moveButton = new PillButton("Переместить…", ButtonKind.Tinted);
     readonly PillButton renameButton = new PillButton("Переименовать…", ButtonKind.Tinted);
-    readonly PillButton keepButton = new PillButton("Оставить", ButtonKind.Gray);
-    readonly PillButton snoozeButton = new PillButton("Отложить", ButtonKind.Gray);
-    readonly PillButton starButton = new PillButton("В избранное", ButtonKind.Gray);
-    readonly PillButton deleteButton = new PillButton("Удалить", ButtonKind.Danger);
+    readonly PillButton keepButton = new PillButton("Оставить", ButtonKind.Tinted);
+    readonly PillButton snoozeButton = new PillButton("Отложить", ButtonKind.Tinted);
+    readonly PillButton starButton = new PillButton("В избранное", ButtonKind.Tinted);
+    readonly PillButton deleteButton = new PillButton("Удалить", ButtonKind.Danger) { Glyph = Theme.GlyphDelete };
     readonly PillButton geminiButton = new PillButton("Спросить Gemini", ButtonKind.Tinted);
-    readonly PillButton moreButton = new PillButton("Ещё…", ButtonKind.Gray);
+    readonly PillButton moreButton = new PillButton("", ButtonKind.Subtle) { Glyph = Theme.GlyphMore };
     readonly ListView list = new ListView { Dock = DockStyle.Fill, View = View.Details, HideSelection = false, CheckBoxes = true };
-    readonly Label emptyLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Large, ForeColor = Theme.Muted, BackColor = Theme.Surface };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphInbox);
     readonly PreviewPane preview = new PreviewPane { Dock = DockStyle.Right };
     readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 400 };
 
     readonly Dictionary<string, (string Category, string Reason)> overrides = new(StringComparer.OrdinalIgnoreCase);
-    Segmented folderSwitch;
     List<string> folders = new();
     List<InboxItem> items = new();
     int version;
@@ -36,22 +35,17 @@ class InboxPanel : UserControl
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Входящие");
 
-        var row1 = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight, BackColor = Theme.Background };
-        statusSwitch.Dock = DockStyle.Left;
-        row1.Controls.Add(statusSwitch);
-        row1.Controls.Add(folderHolder);
-
-        var row2 = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background };
-        typeSwitch.Dock = DockStyle.Left;
-        dateSwitch.Dock = DockStyle.Right;
-        row2.Controls.Add(typeSwitch);
-        row2.Controls.Add(dateSwitch);
+        // Что показать: вкладки слева, фильтры справа
+        var row1 = new Toolbar();
+        row1.AddLeft(statusSwitch);
+        row1.AddRight(dateSwitch).AddRight(typeSwitch).AddRight(folderSwitch);
         dateSwitch.SelectedIndex = 3;
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.ControlHeight + 2 * Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background, WrapContents = false };
-        // Редкие действия — в меню
-        foreach (var b in new[] { sortButton, moveButton, keepButton, snoozeButton, deleteButton, moreButton })
-            actions.Controls.Add(b);
+        // Действия над отмеченными, удаление отдельно
+        var actions = new Toolbar();
+        actions.AddLeft(sortButton).AddLeft(moveButton).AddLeft(keepButton).AddLeft(snoozeButton).AddLeft(moreButton);
+        actions.AddRight(deleteButton);
+        Theme.Tip(moreButton, "Ещё");
         moreButton.Click += (s, e) =>
         {
             var menu = new ContextMenuStrip();
@@ -69,20 +63,20 @@ class InboxPanel : UserControl
         list.Columns.Add("Размер", 90, HorizontalAlignment.Right);
         list.Columns.Add("Появился", 130);
         list.Columns.Add("Папка", 200);
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(new ScrollHost(list));
-        card.Controls.Add(emptyLabel);
+        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        listHost.Controls.Add(new ScrollHost(list));
+        listHost.Controls.Add(emptyLabel);
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
-        body.Controls.Add(card);
+        body.Controls.Add(listHost);
         body.Controls.Add(new PreviewSplitter(preview, "preview_width"));
         body.Controls.Add(preview);
 
         Controls.Add(body);
         Controls.Add(actions);
-        Controls.Add(row2);
         Controls.Add(row1);
         Controls.Add(header);
 
+        folderSwitch.Changed += i => ShowRows();
         statusSwitch.Changed += i => ShowRows();
         dateSwitch.Changed += i => ShowRows();
         typeSwitch.Changed += i => ShowRows();
@@ -104,7 +98,7 @@ class InboxPanel : UserControl
                 BeginInvoke(() => { refresh.Stop(); refresh.Start(); });
         };
 
-        var menu = new ContextMenuStrip { Font = Theme.Base };
+        var menu = new ContextMenuStrip();
         menu.Opening += (s, e) =>
         {
             e.Cancel = Selected() == null;
@@ -129,15 +123,11 @@ class InboxPanel : UserControl
     void UpdateFolders()
     {
         var active = Inbox.ActiveFolders();
-        if (folderSwitch != null && active.SequenceEqual(folders))
+        if (active.SequenceEqual(folders))
             return;
         folders = active;
-        folderHolder.Controls.Clear();
-        folderSwitch = new Segmented(folders.Select(ShortName).Prepend("Все папки").ToArray()) { Dock = DockStyle.Right };
-        folderSwitch.Changed += i => ShowRows();
-        folderHolder.Width = folders.Count > 1 ? folderSwitch.Width : 0;
-        if (folders.Count > 1)
-            folderHolder.Controls.Add(folderSwitch);
+        folderSwitch.SetItems(folders.Select(ShortName).Prepend("Все").ToArray());
+        folderSwitch.Visible = folders.Count > 1;
     }
 
     static string ShortName(string folder)
@@ -183,7 +173,7 @@ class InboxPanel : UserControl
         var today = DateTime.Today;
         DateTime? from = dateSwitch.SelectedIndex switch { 0 => today, 1 => today.AddDays(-7), 2 => today.AddDays(-30), _ => null };
         string type = TypeKeys[typeSwitch.SelectedIndex];
-        string folder = folderSwitch != null && folderSwitch.SelectedIndex > 0 ? folders[folderSwitch.SelectedIndex - 1] : null;
+        string folder = folderSwitch.SelectedIndex > 0 && folderSwitch.SelectedIndex <= folders.Count ? folders[folderSwitch.SelectedIndex - 1] : null;
         foreach (var item in items)
         {
             bool statusOk = statusSwitch.SelectedIndex switch
@@ -352,7 +342,7 @@ class InboxPanel : UserControl
         var errors = Inbox.Apply(ops);
         StatusChanged?.Invoke($"Готово: {ops.Count - errors.Count}. Отменить можно в Журнале уборки.");
         if (errors.Count > 0)
-            MessageBox.Show(this, string.Join("\n", errors.Take(15)), "Не всё получилось", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Dialog.Info(this, "Не всё получилось", string.Join("\n", errors.Take(15)));
     }
 
     void DeleteTargets()
@@ -360,12 +350,11 @@ class InboxPanel : UserControl
         var targets = Targets();
         if (targets.Count == 0)
             return;
-        if (MessageBox.Show(this, $"Переместить в корзину файлов: {targets.Count}?\nВернуть можно в Журнале уборки.", "Входящие",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+        if (!Dialog.Confirm(this, "Удалить файлы", $"Переместить в корзину файлов: {targets.Count}? Вернуть можно в Журнале уборки.", "В корзину", true))
             return;
         var errors = Inbox.Delete(targets.Select(i => i.Path));
         if (errors.Count > 0)
-            MessageBox.Show(this, string.Join("\n", errors.Take(15)), "Не всё удалено", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Dialog.Info(this, "Не всё удалено", string.Join("\n", errors.Take(15)));
     }
 
     // Только имена и сайты, без содержимого
@@ -397,8 +386,7 @@ class InboxPlanForm : RoundForm
     public InboxPlanForm(List<InboxOp> ops, string note)
     {
         Text = "План";
-        Size = new Size(900, 540);
-        Padding = new Padding(4);
+        Padding = new Padding(1);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false;
@@ -433,15 +421,16 @@ class InboxPlanForm : RoundForm
             item.SubItems.Add(Path.GetFileName(dst) != name ? Path.GetFileName(dst) : "");
             item.SubItems.Add(conflict);
             if (conflict.Length > 0)
-                item.SubItems[4].ForeColor = Theme.Orange;
+            {
+                item.UseItemStyleForSubItems = false;
+                item.SubItems[4].ForeColor = Theme.WarningText;
+            }
             list.Items.Add(item);
         }
 
-        var bar = AddTitleBar("План");
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 4, 28, 0) };
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(new ScrollHost(list));
-        body.Controls.Add(card);
+        var bar = AddTitleBar("План действий");
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(Theme.S(12), 0, Theme.S(12), 0) };
+        body.Controls.Add(new ScrollHost(list));
 
         var parts = new List<string> { $"Действий: {ops.Count}" };
         if (conflicts > 0)
@@ -449,25 +438,22 @@ class InboxPlanForm : RoundForm
         if (note != null)
             parts.Add(note);
         parts.Add("всё можно отменить в Журнале уборки");
-        var info = new Label { Text = string.Join(", ", parts), Dock = DockStyle.Bottom, Height = 34, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(28, 0, 0, 0) };
+        var info = new Label { Text = string.Join(", ", parts), AutoSize = true, Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Theme.Sidebar };
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Theme.Background, Padding = new Padding(28, 12, 28, 20) };
+        var footer = new DialogFooter();
         var ok = Theme.MakeButton("Выполнить", true);
-        var cancel = new PillButton("Отмена", ButtonKind.Gray);
-        ok.Dock = DockStyle.Right;
-        cancel.Dock = DockStyle.Right;
+        var cancel = new PillButton("Отмена", ButtonKind.Tinted);
         ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
         cancel.Click += (s, e) => Close();
-        footer.Controls.Add(cancel);
-        footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
-        footer.Controls.Add(ok);
+        footer.AddLeft(info);
+        footer.AddRight(cancel).AddRight(ok);
 
         Controls.Add(body);
-        Controls.Add(info);
         Controls.Add(footer);
         bar.SendToBack();
         AcceptButton = ok;
         CancelButton = cancel;
+        Size = new Size(Theme.S(920), Theme.S(560));
     }
 }
 
@@ -479,8 +465,7 @@ class TextPromptForm : RoundForm
     TextPromptForm(string title, string label, string value)
     {
         Text = title;
-        Size = new Size(480, 220);
-        Padding = new Padding(4);
+        Padding = new Padding(1);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false;
@@ -488,22 +473,23 @@ class TextPromptForm : RoundForm
         box.Text = value;
 
         var bar = AddTitleBar(title);
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 8, 28, 0) };
-        body.Controls.Add(Theme.MakeGroup(Theme.MakeRow(label, box, true)));
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(Theme.S(20), Theme.S(4), Theme.S(20), 0) };
+        var caption = new Label { Text = label, Dock = DockStyle.Top, Height = Theme.S(24), ForeColor = Theme.SecondaryText, BackColor = Theme.Background };
+        var field = Theme.MakeField(box);
+        field.Dock = DockStyle.Top;
+        body.Controls.Add(field);
+        body.Controls.Add(caption);
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 72, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 20) };
+        var footer = new DialogFooter();
         var ok = Theme.MakeButton("Готово", true);
-        var cancel = new PillButton("Отмена", ButtonKind.Gray);
-        ok.Dock = DockStyle.Right;
-        cancel.Dock = DockStyle.Right;
+        var cancel = new PillButton("Отмена", ButtonKind.Tinted);
         ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
         cancel.Click += (s, e) => Close();
-        footer.Controls.Add(cancel);
-        footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
-        footer.Controls.Add(ok);
+        footer.AddRight(cancel).AddRight(ok);
 
         Controls.Add(body);
         Controls.Add(footer);
+        Size = new Size(Theme.S(460), Theme.S(48 + 80) + footer.Height);
         bar.SendToBack();
         AcceptButton = ok;
         CancelButton = cancel;

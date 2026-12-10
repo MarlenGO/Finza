@@ -25,25 +25,23 @@ class IndexSettingsForm : RoundForm
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        Size = new Size(520, 400);
-        Padding = new Padding(4);
+        Size = new Size(Theme.S(540), Theme.S(420));
+        Padding = new Padding(1);
         Font = Theme.Base;
         BackColor = Theme.Background;
 
-        // Список на белой карточке
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 8, 28, 0) };
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(6, 4, 2, 4) };
+        // Список в рамке
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(Theme.S(20), Theme.S(4), Theme.S(20), Theme.S(12)) };
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, BorderColor = Theme.Border, Padding = new Padding(1, Theme.S(4), 1, Theme.S(4)) };
         card.Controls.Add(new ScrollHost(list));
         body.Controls.Add(card);
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 72, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 20) };
-        var ok = new PillButton("Готово", ButtonKind.Primary) { Dock = DockStyle.Right, DialogResult = DialogResult.OK };
-        var cancel = new PillButton("Отмена", ButtonKind.Gray) { Dock = DockStyle.Right, DialogResult = DialogResult.Cancel };
-        var add = new PillButton("Добавить папку…", ButtonKind.Tinted) { Dock = DockStyle.Left };
-        footer.Controls.Add(cancel);
-        footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
-        footer.Controls.Add(ok);
-        footer.Controls.Add(add);
+        var footer = new DialogFooter();
+        var ok = new PillButton("Готово", ButtonKind.Primary) { DialogResult = DialogResult.OK };
+        var cancel = new PillButton("Отмена", ButtonKind.Tinted) { DialogResult = DialogResult.Cancel };
+        var add = new PillButton("Добавить папку…", ButtonKind.Tinted) { Glyph = Theme.GlyphAdd };
+        footer.AddLeft(add);
+        footer.AddRight(cancel).AddRight(ok);
         AcceptButton = ok;
         CancelButton = cancel;
 
@@ -110,16 +108,17 @@ class IndexSettingsForm : RoundForm
         string root = (string)list.Items[e.Index];
         using (var back = new SolidBrush(Theme.Surface))
             g.FillRectangle(back, r);
-        Theme.DrawCheck(g, new Rectangle(r.X + 16, r.Y + (r.Height - 20) / 2, 20, 20), marked.Contains(root), false);
+        int box = Theme.S(18);
+        Theme.DrawCheck(g, new Rectangle(r.X + Theme.S(14), r.Y + (r.Height - box) / 2, box, box), marked.Contains(root));
         var icons = ShellIcons.Small;
         int iconIndex = ShellIcons.GetIndex(root, true);
-        int x = r.X + 50;
+        int x = r.X + Theme.S(14) + box + Theme.S(12);
         if (iconIndex >= 0 && iconIndex < icons.Images.Count)
         {
             icons.Draw(g, x, r.Y + (r.Height - icons.ImageSize.Height) / 2, iconIndex);
-            x += icons.ImageSize.Width + 10;
+            x += icons.ImageSize.Width + Theme.S(4);
         }
-        TextRenderer.DrawText(g, root, Theme.Base, new Rectangle(x, r.Y, r.Right - x - 12, r.Height), Theme.Text,
+        TextRenderer.DrawText(g, root, Theme.Base, new Rectangle(x, r.Y, r.Right - x - Theme.S(12), r.Height), Theme.Text,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
         if (e.Index < list.Items.Count - 1)
         {

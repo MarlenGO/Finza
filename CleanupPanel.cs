@@ -11,17 +11,20 @@ class CleanupPanel : UserControl
 
     static readonly int[] OldDays = { 30, 90, 365, 0 };
 
-    readonly Segmented folderSwitch = new Segmented("Загрузки", "Рабочий стол", "Другая папка…");
-    readonly Segmented oldSwitch = new Segmented("30 дней", "90 дней", "Год", "Нет");
-    readonly ActionCard smartCard = new ActionCard(Theme.GlyphSmart, "Разложить по папкам", "", Theme.Purple);
-    readonly ActionCard dupCard = new ActionCard(Theme.GlyphCopy, "Найти дубликаты", "", Theme.Orange);
-    readonly ActionCard rulesCard = new ActionCard(Theme.GlyphRules, "Свои категории", "", Theme.Indigo);
+    readonly Choice folderSwitch = new Choice("Папка", "Загрузки", "Рабочий стол", "Другая папка…");
+    readonly Choice oldSwitch = new Choice("Не трогали", "30 дней", "90 дней", "Год", "Не отмечать");
+    readonly PillButton smartButton = new PillButton("Разложить по папкам", ButtonKind.Primary) { Glyph = Theme.GlyphSmart };
+    readonly PillButton dupButton = new PillButton("Найти дубликаты", ButtonKind.Tinted) { Glyph = Theme.GlyphCopy };
+    readonly PillButton rulesButton = new PillButton("Категории…", ButtonKind.Tinted);
 
-    readonly Panel modeBar = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background, Visible = false };
-    readonly Label modeTitle = Theme.MakeLabel("", Theme.Headline);
+    // Полоса режима: план или дубликаты
+    readonly Toolbar modeBar = new Toolbar { Visible = false };
+    readonly Label modeTitle = new Label { AutoSize = true, Font = Theme.Bold, ForeColor = Theme.Text, BackColor = Theme.Background };
     readonly PillButton applyButton = new PillButton("Разложить отмеченные", ButtonKind.Primary);
-    readonly PillButton deleteButton = new PillButton("Удалить отмеченные", ButtonKind.Danger);
-    readonly PillButton backButton = new PillButton("Назад к файлам", ButtonKind.Gray);
+    readonly PillButton markButton = new PillButton("Отметить лишние", ButtonKind.Tinted);
+    readonly PillButton deleteButton = new PillButton("В корзину", ButtonKind.Danger) { Glyph = Theme.GlyphDelete };
+    readonly PillButton backButton = new PillButton("К файлам", ButtonKind.Subtle) { Glyph = Theme.GlyphBack };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphBroom) { Visible = false };
 
     readonly ListView list = new ListView
     {
@@ -49,58 +52,31 @@ class CleanupPanel : UserControl
     {
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Уборка");
+        header.AddAction(rulesButton);
+        header.AddAction(dupButton);
+        header.AddAction(smartButton);
 
         // Папка и подсветка старых
-        var folderRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight, BackColor = Theme.Background };
-        folderSwitch.Dock = DockStyle.Left;
-        oldSwitch.Dock = DockStyle.Right;
-        var oldLabel = new Label
-        {
-            Text = "Не трогали",
-            Font = Theme.Base,
-            ForeColor = Theme.Muted,
-            Dock = DockStyle.Right,
-            TextAlign = ContentAlignment.MiddleRight,
-            Width = TextRenderer.MeasureText("Не трогали", Theme.Base).Width + Theme.Gap
-        };
-        folderRow.Controls.Add(folderSwitch);
-        folderRow.Controls.Add(oldLabel);
-        folderRow.Controls.Add(oldSwitch);
+        var folderRow = new Toolbar();
+        folderRow.AddLeft(folderSwitch).AddLeft(oldSwitch);
 
-        // Действия
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 60 + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background, WrapContents = false };
-        actions.Controls.Add(smartCard);
-        actions.Controls.Add(dupCard);
-        actions.Controls.Add(rulesCard);
-        Theme.StretchCards(actions, 3);
-
-        // Полоса режима: план или дубликаты
-        var modeFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background, WrapContents = false };
-        modeTitle.AutoSize = false;
-        modeTitle.Height = Theme.ControlHeight;
-        modeTitle.TextAlign = ContentAlignment.MiddleLeft;
-        modeTitle.Margin = new Padding(0, 0, 16, 0);
-        modeFlow.Controls.Add(modeTitle);
-        modeFlow.Controls.Add(applyButton);
-        modeFlow.Controls.Add(deleteButton);
-        modeFlow.Controls.Add(backButton);
-        modeBar.Controls.Add(modeFlow);
+        // Режим: заголовок, действия, удаление справа
+        modeBar.AddLeft(backButton).AddLeft(modeTitle).AddLeft(applyButton).AddLeft(markButton);
+        modeBar.AddRight(deleteButton);
 
         Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(new ScrollHost(list));
-        var spacer = new Panel { Dock = DockStyle.Top, Height = Theme.RowGap, BackColor = Theme.Background };
+        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        listHost.Controls.Add(new ScrollHost(list));
+        listHost.Controls.Add(emptyLabel);
         var gap = new PreviewSplitter(preview, "preview_width");
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
-        body.Controls.Add(card);
+        body.Controls.Add(listHost);
         body.Controls.Add(gap);
         body.Controls.Add(preview);
 
         Controls.Add(body);
-        Controls.Add(spacer);
         Controls.Add(modeBar);
-        Controls.Add(actions);
         Controls.Add(folderRow);
         Controls.Add(header);
 
@@ -113,9 +89,10 @@ class CleanupPanel : UserControl
                 ShowFiles();
         };
         folderSwitch.Changed += index => SelectFolder(index);
-        smartCard.Click += (s, e) => StartSmartSort();
-        dupCard.Click += (s, e) => FindDuplicates();
-        rulesCard.Click += (s, e) => EditRules();
+        smartButton.Click += (s, e) => StartSmartSort();
+        dupButton.Click += (s, e) => FindDuplicates();
+        rulesButton.Click += (s, e) => EditRules();
+        markButton.Click += (s, e) => MarkExtra();
         applyButton.Click += (s, e) => ApplyPlan();
         deleteButton.Click += (s, e) => DeleteChecked();
         backButton.Click += (s, e) => ShowFiles();
@@ -127,7 +104,7 @@ class CleanupPanel : UserControl
         };
         list.SelectedIndexChanged += (s, e) => preview.ShowFile(SelectedPath());
 
-        var menu = new ContextMenuStrip { Font = Theme.Base };
+        var menu = new ContextMenuStrip();
         menu.Opening += (s, e) =>
         {
             e.Cancel = list.SelectedItems.Count == 0;
@@ -217,8 +194,32 @@ class CleanupPanel : UserControl
         modeTitle.Text = title;
         applyButton.Visible = value == Mode.Plan;
         deleteButton.Visible = value == Mode.Duplicates;
+        markButton.Visible = value == Mode.Duplicates;
         list.CheckBoxes = value != Mode.Files;
+        emptyLabel.Visible = false;
+        list.Parent.Visible = true;
         preview.ShowFile(null);
+    }
+
+    void ShowEmpty(string text)
+    {
+        emptyLabel.Text = text;
+        emptyLabel.Visible = true;
+        list.Parent.Visible = false;
+    }
+
+    // В каждой группе оставить самый старый
+    void MarkExtra()
+    {
+        list.BeginUpdate();
+        foreach (ListViewGroup group in list.Groups)
+        {
+            var items = group.Items.Cast<ListViewItem>().ToList();
+            for (int i = 0; i < items.Count; i++)
+                items[i].Checked = i > 0;
+        }
+        list.EndUpdate();
+        StatusChanged?.Invoke($"Отмечено копий: {list.CheckedItems.Count}, самые старые файлы оставлены");
     }
 
     void ResetList(params (string Text, int Width, bool Right)[] columns)
@@ -260,9 +261,11 @@ class CleanupPanel : UserControl
             item.SubItems.Add(isDir ? "" : ShellUtil.FormatSize(((FileInfo)info).Length));
             item.SubItems.Add(ShellUtil.FormatDate(info.LastWriteTime));
             item.Tag = info.FullName;
+            // Старые: дата цветом
             if (!isDir && Days > 0 && info.LastWriteTime < border)
             {
-                item.BackColor = Theme.Warning;
+                item.UseItemStyleForSubItems = false;
+                item.SubItems[2].ForeColor = Theme.WarningText;
                 oldCount++;
             }
             list.Items.Add(item);
@@ -270,6 +273,8 @@ class CleanupPanel : UserControl
         list.EndUpdate();
         string old = Days > 0 ? $", давно не трогали: {oldCount}" : "";
         Theme.FitColumns(list);
+        if (list.Items.Count == 0)
+            ShowEmpty("Папка пуста");
         StatusChanged?.Invoke($"{folder}    объектов: {list.Items.Count}{old}");
     }
 
@@ -285,7 +290,7 @@ class CleanupPanel : UserControl
         if (busy || !Directory.Exists(folder))
             return;
         busy = true;
-        smartCard.Enabled = false;
+        smartButton.Busy = true;
         StatusChanged?.Invoke("Смотрю, что лежит в папке...");
 
         var rules = SmartSort.LoadRules();
@@ -299,7 +304,7 @@ class CleanupPanel : UserControl
         }
 
         busy = false;
-        smartCard.Enabled = true;
+        smartButton.Busy = false;
         if (result.Count == 0)
         {
             StatusChanged?.Invoke("В папке нет файлов");
@@ -326,7 +331,7 @@ class CleanupPanel : UserControl
         list.BeginUpdate();
         int count = plans.Count(p => !p.Skip);
         int groupsCount = plans.Select(p => p.Category).Distinct().Count();
-        SetMode(Mode.Plan, $"План: {plans.Count} файлов → {groupsCount} папок");
+        SetMode(Mode.Plan, $"План: файлов {plans.Count}, папок {groupsCount}");
         ResetList(("Имя", 300, false), ("Почему сюда", 170, false), ("Размер", 90, true));
 
         var order = SmartSort.LoadRules().Select(r => r.Name).Append(SmartSort.Other).ToList();
@@ -357,8 +362,7 @@ class CleanupPanel : UserControl
         var items = list.CheckedItems.Cast<ListViewItem>().ToList();
         if (items.Count == 0)
             return;
-        if (MessageBox.Show(this, $"Разложить {items.Count} файлов по папкам внутри «{Path.GetFileName(folder)}»?\nВсё можно отменить в Журнале уборки.",
-                "Уборка", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+        if (!Dialog.Confirm(this, "Разложить по папкам", $"Файлов: {items.Count}. Они переедут в папки внутри «{Path.GetFileName(folder)}». Всё можно отменить в Журнале уборки.", "Разложить"))
             return;
 
         Cursor = Cursors.WaitCursor;
@@ -383,8 +387,7 @@ class CleanupPanel : UserControl
         ShowFiles();
         StatusChanged?.Invoke($"Разложено файлов: {done}. Отменить можно в Журнале уборки.");
         if (errors.Count > 0)
-            MessageBox.Show(this, "Не удалось переместить:\n" + string.Join("\n", errors.Take(15)), "Уборка",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Dialog.Info(this, "Не удалось переместить", string.Join("\n", errors.Take(15)));
     }
 
     async void FindDuplicates()
@@ -392,14 +395,14 @@ class CleanupPanel : UserControl
         if (busy || !Directory.Exists(folder))
             return;
         busy = true;
-        dupCard.Enabled = false;
+        dupButton.Busy = true;
         string target = folder;
 
         var progress = new Progress<string>(text => StatusChanged?.Invoke(text));
         var groups = await Task.Run(() => HashDuplicates(target, progress));
 
         busy = false;
-        dupCard.Enabled = true;
+        dupButton.Busy = false;
         ShowDuplicates(groups);
     }
 
@@ -466,6 +469,9 @@ class CleanupPanel : UserControl
         }
         list.EndUpdate();
         Theme.FitColumns(list);
+        markButton.Enabled = deleteButton.Enabled = groups.Count > 0;
+        if (groups.Count == 0)
+            ShowEmpty("Одинаковых файлов нет");
 
         StatusChanged?.Invoke(groups.Count == 0
             ? "Одинаковых файлов не найдено"
@@ -483,14 +489,12 @@ class CleanupPanel : UserControl
         {
             if (group.Items.Cast<ListViewItem>().All(i => i.Checked))
             {
-                MessageBox.Show(this, $"В «{group.Header}» отмечены все копии. Оставьте хотя бы одну.",
-                    "Уборка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Dialog.Info(this, "Оставьте одну копию", $"В «{group.Header}» отмечены все копии. Снимите отметку хотя бы с одной.");
                 return;
             }
         }
 
-        if (MessageBox.Show(this, $"Переместить в корзину {items.Count} файлов?\nУдаление можно отменить в Журнале.",
-                "Уборка", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+        if (!Dialog.Confirm(this, "Удалить копии", $"Переместить в корзину файлов: {items.Count}? Удаление можно отменить в Журнале уборки.", "В корзину", true))
             return;
 
         int done = 0;
@@ -504,7 +508,7 @@ class CleanupPanel : UserControl
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Не удалось удалить", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Dialog.Info(this, "Не удалось удалить", ex.Message);
                 break;
             }
         }

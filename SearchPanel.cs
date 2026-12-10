@@ -30,13 +30,12 @@ class SearchPanel : UserControl
 
     readonly TextBox searchBox;
     static readonly string[] Filters = { null, "dir", "doc", "img", "video", "zip", "exe" };
-    readonly Segmented typeSwitch = new Segmented("Всё", "Папки", "Документы", "Картинки", "Видео", "Архивы", "Программы");
+    readonly Choice typeSwitch = new Choice("Тип", "Все", "Папки", "Документы", "Картинки", "Видео", "Архивы", "Программы");
     readonly Segmented modeSwitch = new Segmented("По имени", "По тексту", "Везде", "Умный");
     ParsedQuery aiQuery;
     int columnsMode = -1;
-    readonly Panel driveHolder = new Panel { Dock = DockStyle.Right, Width = 10, BackColor = Theme.Background };
     readonly PreviewPane preview = new PreviewPane { Dock = DockStyle.Right };
-    Segmented driveSwitch;
+    readonly Choice driveSwitch = new Choice("Диск", "Все") { Visible = false };
     List<string> drives = new();
     readonly ListView list = new ListView
     {
@@ -45,14 +44,7 @@ class SearchPanel : UserControl
         VirtualMode = true,
         HideSelection = false
     };
-    readonly Label emptyLabel = new Label
-    {
-        Dock = DockStyle.Fill,
-        TextAlign = ContentAlignment.MiddleCenter,
-        Font = Theme.Large,
-        ForeColor = Theme.Muted,
-        BackColor = Theme.Surface
-    };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphSearch);
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 200 };
 
     List<FileRow> rows = new();
@@ -67,27 +59,16 @@ class SearchPanel : UserControl
 
         var header = Theme.MakeHeader("Поиск");
         var boxPanel = Theme.MakeSearchBox(out searchBox, true);
-        boxPanel.Dock = DockStyle.Fill;
-        var boxRow = new Panel { Dock = DockStyle.Top, Height = boxPanel.Height, BackColor = Theme.Background };
-        boxRow.Controls.Add(boxPanel);
-        boxRow.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12, BackColor = Theme.Background });
-        boxRow.Controls.Add(driveHolder);
-
-        // Тип слева, диски справа
-        typeSwitch.Dock = DockStyle.Left;
-        typeSwitch.Margin = Padding.Empty;
+        // Поле во всю ширину, ниже режим и фильтры
+        var boxRow = new Toolbar { Height = boxPanel.Height + Theme.RowGap };
+        boxRow.Stretch(boxPanel);
+        var filterRow = new Toolbar();
+        filterRow.AddLeft(modeSwitch).AddLeft(typeSwitch).AddRight(driveSwitch);
         typeSwitch.Changed += i =>
         {
             typeFilter = Filters[i];
             Search();
         };
-        // Режим, затем тип
-        var modeRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, BackColor = Theme.Background, Padding = new Padding(0, Theme.RowGap, 0, 0) };
-        modeSwitch.Dock = DockStyle.Left;
-        modeSwitch.Margin = Padding.Empty;
-        modeRow.Controls.Add(modeSwitch);
-        var filterRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + 2 * Theme.RowGap, BackColor = Theme.Background, Padding = new Padding(0, Theme.RowGap, 0, Theme.RowGap) };
-        filterRow.Controls.Add(typeSwitch);
         modeSwitch.SelectedIndex = int.TryParse(Db.GetSetting("search_mode"), out int savedMode) ? Math.Clamp(savedMode, 0, 3) : 0;
         modeSwitch.Changed += i =>
         {
@@ -100,18 +81,18 @@ class SearchPanel : UserControl
         list.SmallImageList = ShellIcons.Small;
         SetColumns(0);
 
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(new ScrollHost(list));
-        card.Controls.Add(emptyLabel);
+        // Список прямо на странице, справа предпросмотр
+        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        listHost.Controls.Add(new ScrollHost(list));
+        listHost.Controls.Add(emptyLabel);
         var gap = new PreviewSplitter(preview, "preview_width");
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
-        body.Controls.Add(card);
+        body.Controls.Add(listHost);
         body.Controls.Add(gap);
         body.Controls.Add(preview);
 
         Controls.Add(body);
         Controls.Add(filterRow);
-        Controls.Add(modeRow);
         Controls.Add(boxRow);
         Controls.Add(header);
 
@@ -142,7 +123,7 @@ class SearchPanel : UserControl
         list.SelectedIndexChanged += (s, e) => preview.ShowFile(Selected()?.Path);
         list.VirtualItemsSelectionRangeChanged += (s, e) => preview.ShowFile(Selected()?.Path);
 
-        var menu = new ContextMenuStrip { Font = Theme.Base };
+        var menu = new ContextMenuStrip();
         menu.Items.Add("Открыть", null, (s, e) => OpenSelected());
         menu.Items.Add("Показать в папке", null, (s, e) =>
         {
@@ -223,15 +204,17 @@ class SearchPanel : UserControl
     {
         // Сегменты: все диски и каждый корень
         drives = Indexer.GetRoots();
-        driveHolder.Controls.Clear();
-        var names = drives.Select(r => r.Length <= 3 ? r.TrimEnd('\\') : Path.GetFileName(r.TrimEnd('\\'))).Prepend("Все диски").ToArray();
-        driveSwitch = new Segmented(names) { Dock = DockStyle.Right };
-        driveSwitch.Height = 40;
-        driveSwitch.Changed += i => Search();
-        driveHolder.Width = drives.Count == 0 ? 0 : driveSwitch.Width;
-        if (drives.Count > 0)
-            driveHolder.Controls.Add(driveSwitch);
+        var names = drives.Select(r => r.Length <= 3 ? r.TrimEnd('\\') : Path.GetFileName(r.TrimEnd('\\'))).Prepend("Все").ToArray();
+        driveSwitch.SetItems(names);
+        driveSwitch.Visible = drives.Count > 1;
+        if (!driveHooked)
+        {
+            driveHooked = true;
+            driveSwitch.Changed += i => Search();
+        }
     }
+
+    bool driveHooked;
 
     FileRow Selected()
     {
@@ -319,6 +302,7 @@ class SearchPanel : UserControl
 
         SetColumns(mode == 0 ? 0 : 1);
         ShowRows(result, text);
+        Theme.SetHighlight(list, parsed?.Words ?? words, mode == 0 ? new[] { 0 } : new[] { 0, 2 });
         string status = result.Count >= 1000 ? "Показаны первые 1000. Уточните запрос, чтобы увидеть остальные" : "Найдено: " + result.Count;
         if (parsed != null && !parsed.IsEmpty)
             status = (parsed.ByAi ? "Gemini понял: " : "Понял: ") + parsed.Describe() + "   " + status;
@@ -421,6 +405,7 @@ class SearchPanel : UserControl
     {
         rows = result;
         sortColumn = -1;
+        Theme.SetSort(list, -1, false);
         list.SelectedIndices.Clear();
         preview.ShowFile(null);
         list.VirtualListSize = rows.Count;
@@ -558,6 +543,6 @@ class SearchPanel : UserControl
         rows.Sort(compare);
         if (sortDesc)
             rows.Reverse();
-        list.Invalidate();
+        Theme.SetSort(list, column, sortDesc);
     }
 }

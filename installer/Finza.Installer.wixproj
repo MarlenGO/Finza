@@ -1,0 +1,13 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <OutputName>Finza-$(Version)</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <PublishDir Condition="'$(PublishDir)' == ''">..\publish</PublishDir>
+    <DefineConstants>Version=$(Version);PublishDir=$(PublishDir)</DefineConstants>
+    <Cultures>ru-RU</Cultures>
+    <SuppressIces>ICE91</SuppressIces>
+    <IntermediateOutputPath>obj\$(Configuration)\$(Version)\</IntermediateOutputPath>
+  </PropertyGroup>
+
+</Project>

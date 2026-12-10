@@ -169,21 +169,24 @@ class Treemap : Control
             {
                 if (r.Width > 10 && r.Height > 10)
                 {
-                    using var path = Theme.RoundRect(r, 5);
+                    using var path = Theme.RoundRect(r, Theme.S(2));
                     g.FillPath(brush, path);
                 }
                 else
                     g.FillRectangle(brush, r);
             }
             // Подпись, если влезает
-            if (r.Width > 56 && r.Height > 22)
+            if (r.Width > Theme.S(56) && r.Height > Theme.S(22))
             {
-                var text = new Rectangle(r.X + 8, r.Y + 5, r.Width - 14, r.Height - 8);
-                var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-                TextRenderer.DrawText(g, item.Label, Theme.Bold, text, Color.White, flags);
-                if (r.Height > 42)
+                // Тёмный текст на светлой плитке
+                bool light = color.GetBrightness() > 0.62f;
+                var ink = light ? Color.FromArgb(27, 27, 27) : Color.White;
+                var text = new Rectangle(r.X + Theme.S(8), r.Y + Theme.S(5), r.Width - Theme.S(14), r.Height - Theme.S(8));
+                var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+                TextRenderer.DrawText(g, item.Label, Theme.Bold, text, ink, flags);
+                if (r.Height > Theme.S(42))
                     TextRenderer.DrawText(g, ShellUtil.FormatSize(item.Size), Theme.Small,
-                        new Rectangle(text.X, text.Y + 20, text.Width, 18), Color.FromArgb(225, 255, 255, 255), flags);
+                        new Rectangle(text.X, text.Y + Theme.S(20), text.Width, Theme.S(18)), Color.FromArgb(215, ink), flags);
             }
         }
     }
@@ -207,8 +210,8 @@ class DriveCard : Control
     {
         Drive = drive;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Size = new Size(250, 92);
-        Margin = new Padding(0, 0, 12, 0);
+        Size = new Size(Theme.S(240), Theme.S(84));
+        Margin = new Padding(0, 0, Theme.Gap, 0);
         Cursor = Cursors.Hand;
         UpdateInfo();
     }
@@ -239,41 +242,38 @@ class DriveCard : Control
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Theme.Background);
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        // Рамка, выбранный — синяя
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = Theme.RoundRect(rect, 12))
-        using (var brush = new SolidBrush(hover && !selected ? Theme.CardHover : Theme.Surface))
+        using (var path = Theme.RoundRect(rect, Theme.CardRadius))
+        using (var brush = new SolidBrush(hover && !selected ? Theme.Hover : Theme.Surface))
+        using (var pen = new Pen(selected ? Theme.Accent : Theme.Border, selected ? 2f : 1f))
         {
             g.FillPath(brush, path);
-            if (selected)
-            {
-                using var pen = new Pen(Theme.Accent, 2f);
-                using var inner = Theme.RoundRect(new Rectangle(1, 1, Width - 3, Height - 3), 11);
-                g.DrawPath(pen, inner);
-            }
+            g.DrawPath(pen, path);
         }
+        g.SmoothingMode = SmoothingMode.None;
 
         long used = total - free;
         double share = total > 0 ? (double)used / total : 0;
+        int pad = Theme.S(14);
 
-        Theme.DrawTile(g, new Rectangle(14, 14, 28, 28), Theme.Gray, Theme.GlyphDrive);
         string name = Drive.Name.TrimEnd('\\') + (label.Length > 0 ? "  " + label : "");
-        var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
-        TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(52, 12, Width - 110, 20), Theme.Text, flags);
-        TextRenderer.DrawText(g, $"{share:P0}", Theme.Bold, new Rectangle(Width - 62, 12, 48, 20), share > 0.9 ? Theme.Danger : Theme.Muted, flags | TextFormatFlags.Right);
-        TextRenderer.DrawText(g, $"{ShellUtil.FormatSize(free)} свободно из {ShellUtil.FormatSize(total)}", Theme.Small, new Rectangle(52, 30, Width - 64, 16), Theme.Muted, flags);
+        var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+        int line = Theme.S(20);
+        TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(pad, Theme.S(10), Width - pad * 2 - Theme.S(48), line), Theme.Text, flags);
+        TextRenderer.DrawText(g, $"{share:P0}", Theme.Base, new Rectangle(Width - pad - Theme.S(48), Theme.S(10), Theme.S(48), line), share > 0.9 ? Theme.Danger : Theme.SecondaryText, flags | TextFormatFlags.Right);
+        TextRenderer.DrawText(g, $"{ShellUtil.FormatSize(free)} свободно из {ShellUtil.FormatSize(total)}", Theme.Small, new Rectangle(pad, Theme.S(30), Width - pad * 2, Theme.S(18)), Theme.Muted, flags);
 
         // Полоса заполнения
-        var bar = new Rectangle(14, 54, Width - 28, 6);
-        using (var path = Theme.RoundRect(bar, 3))
+        var bar = new Rectangle(pad, Theme.S(52), Width - pad * 2, Theme.S(4));
         using (var brush = new SolidBrush(Theme.Fill))
-            g.FillPath(brush, path);
+            g.FillRectangle(brush, bar);
         if (share > 0)
         {
-            var fill = new Rectangle(bar.X, bar.Y, Math.Max(6, (int)(bar.Width * share)), bar.Height);
-            using var path = Theme.RoundRect(fill, 3);
-            using var brush = new SolidBrush(share > 0.9 ? Theme.Danger : share > 0.75 ? Theme.Orange : Theme.Accent);
-            g.FillPath(brush, path);
+            var fill = new Rectangle(bar.X, bar.Y, Math.Max(2, (int)(bar.Width * share)), bar.Height);
+            using var brush = new SolidBrush(share > 0.9 ? Theme.Danger : Theme.Accent);
+            g.FillRectangle(brush, fill);
         }
-        TextRenderer.DrawText(g, LastScan, Theme.Small, new Rectangle(14, 66, Width - 28, 18), Theme.Muted, flags);
+        TextRenderer.DrawText(g, LastScan, Theme.Small, new Rectangle(pad, Theme.S(60), Width - pad * 2, Theme.S(18)), Theme.Muted, flags);
     }
 }

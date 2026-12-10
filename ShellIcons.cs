@@ -35,10 +35,10 @@ static class ShellIcons
     public static readonly ImageList Small = new ImageList
     {
         ColorDepth = ColorDepth.Depth32Bit,
-        ImageSize = new Size(SystemInformation.SmallIconSize.Width, SystemInformation.SmallIconSize.Height + 20)
+        ImageSize = new Size(SystemInformation.SmallIconSize.Width, Math.Max(SystemInformation.SmallIconSize.Height + 8, Theme.S(32)))
     };
 
-    // Иконка по центру высокой ячейки — строки списков выше
+    // Иконка по центру ячейки — высота строки списков
     static void AddIcon(Icon icon)
     {
         var size = Small.ImageSize;
@@ -192,7 +192,7 @@ static class ShellUtil
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Не удалось открыть", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Dialog.Info(Form.ActiveForm, "Не удалось открыть", ex.Message);
         }
     }
 

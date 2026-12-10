@@ -5,7 +5,7 @@ using System.Text;
 namespace Finza;
 
 // Предпросмотр выбранного файла справа
-class PreviewPane : RoundPanel
+class PreviewPane : Panel
 {
     static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".ico" };
     static readonly string[] TextExts =
@@ -16,9 +16,9 @@ class PreviewPane : RoundPanel
         ".gitignore", ".env.example", ".csproj", ".sln", ".props", ".reg", ".srt", ".nfo"
     };
 
-    readonly Label nameLabel = new Label { Dock = DockStyle.Top, Height = 28, Font = Theme.Headline, ForeColor = Theme.Text, AutoEllipsis = true, BackColor = Theme.Surface };
-    readonly Label infoLabel = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted, AutoEllipsis = true, BackColor = Theme.Surface };
-    readonly Panel view = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
+    readonly Label nameLabel = new Label { Dock = DockStyle.Top, Height = Theme.S(26), Font = Theme.Bold, ForeColor = Theme.Text, AutoEllipsis = true, BackColor = Theme.Background, UseMnemonic = false };
+    readonly Label infoLabel = new Label { Dock = DockStyle.Top, Height = Theme.S(40), Font = Theme.Small, ForeColor = Theme.Muted, AutoEllipsis = true, BackColor = Theme.Background };
+    readonly Panel view = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
     readonly Panel host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
     readonly ImageView picture = new ImageView { Dock = DockStyle.Fill };
     readonly TextBox text = new TextBox
@@ -29,14 +29,14 @@ class PreviewPane : RoundPanel
         BorderStyle = BorderStyle.None,
         ScrollBars = ScrollBars.Vertical,
         Font = Theme.Mono,
-        BackColor = Theme.FieldOnCard,
+        BackColor = Theme.Field,
         ForeColor = Theme.Text,
         WordWrap = true
     };
-    readonly RoundPanel textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.FieldOnCard,
-        ForeColor = Theme.Text, Radius = 10, Padding = new Padding(12, 10, 2, 10) };
-    readonly Label message = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = Theme.Base, BackColor = Theme.Surface };
-    readonly FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, BackColor = Theme.Surface, Padding = new Padding(0, 14, 0, 0), WrapContents = false };
+    readonly RoundPanel textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Field, BorderColor = Theme.Border,
+        ForeColor = Theme.Text, Radius = Theme.Radius, Padding = new Padding(Theme.S(12), Theme.S(10), 1, Theme.S(10)) };
+    readonly EmptyView message = new EmptyView();
+    readonly Toolbar buttons = new Toolbar { Dock = DockStyle.Bottom, Padding = new Padding(0, Theme.RowGap, 0, 0) };
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 180 };
 
     ShellPreview.IPreviewHandler handler;
@@ -46,23 +46,22 @@ class PreviewPane : RoundPanel
 
     public PreviewPane()
     {
-        BackColor = Theme.Surface;
-        Padding = new Padding(16, 14, 16, 12);
-        Width = 340;
+        BackColor = Theme.Background;
+        Padding = new Padding(Theme.S(4), Theme.S(4), 0, Theme.S(12));
+        Width = Theme.S(340);
 
         view.Controls.Add(host);
         view.Controls.Add(picture);
         textCard.Controls.Add(new ScrollHost(text));
         view.Controls.Add(textCard);
         view.Controls.Add(message);
-        var gap = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Theme.Surface };
+        var gap = new Panel { Dock = DockStyle.Top, Height = Theme.S(4), BackColor = Theme.Background };
 
         var open = Theme.MakeButton("Открыть", true);
         var reveal = Theme.MakeButton("Показать в папке");
         open.Click += (s, e) => { if (current != null) ShellUtil.Open(current); };
         reveal.Click += (s, e) => { if (current != null) ShellUtil.ShowInExplorer(current); };
-        buttons.Controls.Add(open);
-        buttons.Controls.Add(reveal);
+        buttons.AddLeft(open).AddLeft(reveal);
 
         Controls.Add(view);
         Controls.Add(gap);
@@ -95,9 +94,11 @@ class PreviewPane : RoundPanel
             c.Visible = c == which;
     }
 
-    void ShowMessage(string textMessage)
+    void ShowMessage(string textMessage, string glyph = null)
     {
+        message.Glyph = glyph;
         message.Text = textMessage;
+        message.Invalidate();
         Show(message);
     }
 
@@ -118,7 +119,7 @@ class PreviewPane : RoundPanel
         }
         if (!exists)
         {
-            ShowMessage("Файл не найден.\r\nВозможно, его переместили или удалили.");
+            ShowMessage("Файл не найден.\r\nВозможно, его переместили или удалили.", Theme.GlyphWarning);
             return;
         }
 
@@ -208,7 +209,7 @@ class PreviewPane : RoundPanel
             Show(picture);
         }
         else
-            ShowMessage("Для этого типа файлов\r\nпредпросмотра нет");
+            ShowMessage("Для этого типа файлов\r\nпредпросмотра нет", Theme.GlyphPreview);
     }
 
     void ResizeHandler()
@@ -364,23 +365,89 @@ class PreviewPane : RoundPanel
     }
 }
 
-// Картинка по центру, вписанная
+// Картинка: вписана, колесо — масштаб, двойной щелчок — 100%
 class ImageView : Control
 {
     Image image;
+    float zoom;          // 0 — вписать
+    PointF offset;
+    Point dragStart;
+    PointF dragOffset;
+    bool dragging;
 
     public ImageView()
     {
         DoubleBuffered = true;
         ResizeRedraw = true;
-        BackColor = Theme.Surface;
+        BackColor = Theme.Background;
     }
 
     public void SetImage(Image value)
     {
         image?.Dispose();
         image = value;
+        zoom = 0;
+        offset = PointF.Empty;
+        Cursor = Cursors.Default;
         Invalidate();
+    }
+
+    float FitScale => image == null ? 1 : Math.Min(Math.Min((float)Width / image.Width, (float)Height / image.Height), 2f);
+    float CurrentScale => zoom > 0 ? zoom : FitScale;
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (image == null)
+            return;
+        float old = CurrentScale;
+        float next = Math.Clamp(old * (e.Delta > 0 ? 1.25f : 0.8f), FitScale, 8f);
+        // Точка под курсором остаётся на месте
+        var center = new PointF(Width / 2f + offset.X, Height / 2f + offset.Y);
+        offset.X += (e.X - center.X) * (1 - next / old);
+        offset.Y += (e.Y - center.Y) * (1 - next / old);
+        SetZoom(next <= FitScale + 0.001f ? 0 : next);
+    }
+
+    protected override void OnDoubleClick(EventArgs e)
+    {
+        base.OnDoubleClick(e);
+        offset = PointF.Empty;
+        SetZoom(zoom > 0 ? 0 : 1);
+    }
+
+    void SetZoom(float value)
+    {
+        zoom = value;
+        if (zoom == 0)
+            offset = PointF.Empty;
+        Cursor = zoom > 0 ? Cursors.SizeAll : Cursors.Default;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (zoom <= 0 || e.Button != MouseButtons.Left)
+            return;
+        dragging = true;
+        dragStart = e.Location;
+        dragOffset = offset;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!dragging)
+            return;
+        offset = new PointF(dragOffset.X + e.X - dragStart.X, dragOffset.Y + e.Y - dragStart.Y);
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        dragging = false;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -389,17 +456,23 @@ class ImageView : Control
         g.Clear(BackColor);
         if (image == null)
             return;
-        float scale = Math.Min((float)Width / image.Width, (float)Height / image.Height);
-        scale = Math.Min(scale, 2f);
+        float scale = CurrentScale;
         int w = (int)(image.Width * scale);
         int h = (int)(image.Height * scale);
-        var rect = new Rectangle((Width - w) / 2, (Height - h) / 2, w, h);
+        var rect = new Rectangle((int)((Width - w) / 2f + offset.X), (int)((Height - h) / 2f + offset.Y), w, h);
         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var path = Theme.RoundRect(rect, 10);
-        g.SetClip(path);
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
         g.DrawImage(image, rect);
-        g.ResetClip();
+        if (zoom > 0)
+        {
+            // Масштаб в углу
+            string label = $"{scale:P0}";
+            var size = TextRenderer.MeasureText(label, Theme.Small);
+            var r = new Rectangle(Width - size.Width - Theme.S(14), Height - size.Height - Theme.S(10), size.Width + Theme.S(8), size.Height + Theme.S(4));
+            using var brush = new SolidBrush(Color.FromArgb(200, Theme.Surface));
+            g.FillRectangle(brush, r);
+            TextRenderer.DrawText(g, label, Theme.Small, r, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
     }
 }
 

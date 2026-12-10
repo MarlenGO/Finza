@@ -1,0 +1,47 @@
+<!-- Установщик Finza: для текущего пользователя, без прав администратора -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Finza"
+           Manufacturer="Finza"
+           Version="$(Version)"
+           UpgradeCode="7C3D2B8E-5F4A-4E21-9B6D-2A8F1C0E4D37"
+           Scope="perUser"
+           Language="1049"
+           Codepage="1251">
+
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Finza." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="finza.ico" SourceFile="..\finza.ico" />
+    <Property Id="ARPPRODUCTICON" Value="finza.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/MarlenGO/Finza" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Finza" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Component Id="App" Directory="INSTALLFOLDER" Guid="3E9A6F21-8C47-4B5D-A1E2-6D0F7B9C3A58">
+      <File Id="FinzaExe" Source="$(PublishDir)\Finza.exe" />
+      <RegistryValue Root="HKCU" Key="Software\Finza" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Finza" Target="[INSTALLFOLDER]Finza.exe" WorkingDirectory="INSTALLFOLDER" Icon="finza.ico" />
+      <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Finza" Target="[INSTALLFOLDER]Finza.exe" WorkingDirectory="INSTALLFOLDER" Icon="finza.ico" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+    </Component>
+
+    <!-- Запустить Finza после установки -->
+    <CustomAction Id="LaunchFinza" FileRef="FinzaExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchFinza" After="InstallFinalize" Condition="NOT REMOVE AND NOT NOLAUNCH" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Main">
+      <ComponentRef Id="App" />
+    </Feature>
+  </Package>
+</Wix>

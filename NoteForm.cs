@@ -7,8 +7,7 @@ class NoteForm : RoundForm
     readonly TextBox titleBox = MakeBox();
     readonly TextBox tagsBox = MakeBox();
     readonly Segmented categorySwitch = new Segmented(Vault.Categories);
-    readonly Label heroTitle = new Label { AutoSize = false, Font = new Font(Theme.Title.FontFamily, 18f, FontStyle.Bold), ForeColor = Theme.Text, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-    readonly Panel heroTile = new Panel { Size = new Size(44, 44), Location = new Point(0, 8) };
+    Label heroTitle;
 
     // Пароль
     readonly Panel passwordPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
@@ -16,7 +15,7 @@ class NoteForm : RoundForm
     readonly TextBox passwordBox = MakeBox();
 
     // Текст (код, шаблон)
-    readonly Panel modeRow = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background };
+    readonly Toolbar modeRow = new Toolbar();
     readonly Segmented modeSwitch = new Segmented("Текст", "Файл или папка");
     readonly Panel textPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
     readonly TextBox textBox = new TextBox
@@ -54,30 +53,14 @@ class NoteForm : RoundForm
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        Size = new Size(660, 650);
-        MinimumSize = new Size(540, 560);
-        Padding = new Padding(4);
+        Size = new Size(Theme.S(640), Theme.S(620));
+        MinimumSize = new Size(Theme.S(520), Theme.S(540));
+        Padding = new Padding(1);
 
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 0, 28, 0) };
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(Theme.S(20), Theme.S(4), Theme.S(20), Theme.S(16)) };
 
-        // Плитка и заголовок
-        var hero = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = Theme.Background };
-        heroTile.Paint += (s, e) =>
-        {
-            var (glyph, color) = Look(Category);
-            Theme.DrawTile(e.Graphics, new Rectangle(0, 0, 43, 43), color, glyph, Theme.Icons);
-        };
-        heroTitle.Location = new Point(58, 8);
-        heroTitle.Size = new Size(500, 44);
-        hero.Resize += (s, e) => heroTitle.Width = hero.Width - 60;
-        hero.Controls.Add(heroTile);
-        hero.Controls.Add(heroTitle);
-        MakeDraggable(hero);
-        MakeDraggable(heroTitle);
-
-        var categoryRow = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Background, Padding = new Padding(0, 6, 0, 10) };
-        categorySwitch.Dock = DockStyle.Fill;
-        categoryRow.Controls.Add(categorySwitch);
+        var categoryRow = new Toolbar();
+        categoryRow.AddLeft(categorySwitch);
 
         var mainCard = Theme.MakeGroup(Theme.MakeRow("Название", titleBox), Theme.MakeRow("Теги", tagsBox, true));
 
@@ -89,11 +72,12 @@ class NoteForm : RoundForm
             Font = Theme.IconsSmall,
             ForeColor = Theme.Muted,
             Dock = DockStyle.Right,
-            Width = 32,
+            Width = Theme.S(32),
             TextAlign = ContentAlignment.MiddleCenter,
             Cursor = Cursors.Hand,
             BackColor = Theme.Surface
         };
+        Theme.Tip(eye, "Показать или скрыть");
         eye.Click += (s, e) =>
         {
             passwordBox.UseSystemPasswordChar = !passwordBox.UseSystemPasswordChar;
@@ -104,31 +88,29 @@ class NoteForm : RoundForm
         passwordPanel.Controls.Add(Theme.MakeGroup(Theme.MakeRow("Логин", loginBox), passwordRow));
 
         // Текст
-        var textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(14, 12, 4, 10) };
+        var textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, BorderColor = Theme.Border, Padding = new Padding(Theme.S(12), Theme.S(10), 1, Theme.S(10)) };
         textCard.Controls.Add(new ScrollHost(textBox));
         textPanel.Controls.Add(textCard);
 
         // Файл
-        var pickFile = new PillButton("Файл…", ButtonKind.Tinted) { Dock = DockStyle.Right, Height = 30 };
-        var pickFolder = new PillButton("Папка…", ButtonKind.Tinted) { Dock = DockStyle.Right, Height = 30 };
+        var pickFile = new PillButton("Файл…", ButtonKind.Tinted) { Dock = DockStyle.Right };
+        var pickFolder = new PillButton("Папка…", ButtonKind.Tinted) { Dock = DockStyle.Right };
         var sourceRow = Theme.MakeRow("Откуда", sourceLabel);
-        var buttonsHost = new Panel { Dock = DockStyle.Right, Width = pickFile.Width + pickFolder.Width + 8, BackColor = Theme.Surface, Padding = new Padding(0, 8, 0, 8) };
-        var space = new Panel { Dock = DockStyle.Right, Width = 8, BackColor = Theme.Surface };
+        int pad = (Theme.RowHeight - Theme.ControlHeight) / 2;
+        var buttonsHost = new Panel { Dock = DockStyle.Right, Width = pickFile.Width + pickFolder.Width + Theme.Gap, BackColor = Theme.Surface, Padding = new Padding(0, pad, 0, pad) };
+        var space = new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Surface };
         buttonsHost.Controls.Add(pickFile);
         buttonsHost.Controls.Add(space);
         buttonsHost.Controls.Add(pickFolder);
         sourceRow.Controls.Add(buttonsHost);
         originalSwitch.Dock = DockStyle.Right;
         originalSwitch.SelectedIndex = 1;
-        var originalHost = new Panel { BackColor = Theme.Surface, Padding = new Padding(0, 7, 0, 7) };
+        var originalHost = new Panel { BackColor = Theme.Surface, Padding = new Padding(0, pad, 0, pad) };
         originalHost.Controls.Add(originalSwitch);
         originalRow = Theme.MakeRow("Оригинал", originalHost, true);
         filePanel.Controls.Add(Theme.MakeGroup(sourceRow, originalRow));
 
-        modeSwitch.Dock = DockStyle.Left;
-        var modePad = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(0, 0, 0, 14) };
-        modePad.Controls.Add(modeSwitch);
-        modeRow.Controls.Add(modePad);
+        modeRow.AddLeft(modeSwitch);
 
         var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
         contentHost.Controls.Add(passwordPanel);
@@ -136,26 +118,28 @@ class NoteForm : RoundForm
         contentHost.Controls.Add(textPanel);
         contentHost.Controls.Add(modeRow);
 
-        var spacer = new Panel { Dock = DockStyle.Top, Height = 18, BackColor = Theme.Background };
+        var spacer = new Panel { Dock = DockStyle.Top, Height = Theme.S(16), BackColor = Theme.Background };
         body.Controls.Add(contentHost);
         body.Controls.Add(spacer);
         body.Controls.Add(mainCard);
         body.Controls.Add(categoryRow);
-        body.Controls.Add(hero);
 
-        // Кнопки внизу
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 74, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 20) };
-        var ok = new PillButton("Сохранить", ButtonKind.Primary) { Dock = DockStyle.Right };
-        var cancel = new PillButton("Отмена", ButtonKind.Gray) { Dock = DockStyle.Right, DialogResult = DialogResult.Cancel };
-        footer.Controls.Add(errorLabel);
-        footer.Controls.Add(cancel);
-        footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 10, BackColor = Theme.Background });
-        footer.Controls.Add(ok);
+        // Кнопки внизу, ошибка слева
+        var footer = new DialogFooter();
+        var ok = new PillButton("Сохранить", ButtonKind.Primary);
+        var cancel = new PillButton("Отмена", ButtonKind.Tinted) { DialogResult = DialogResult.Cancel };
+        errorLabel.Dock = DockStyle.None;
+        errorLabel.AutoSize = true;
+        errorLabel.BackColor = Theme.Sidebar;
+        footer.AddLeft(errorLabel);
+        footer.AddRight(cancel).AddRight(ok);
         CancelButton = cancel;
 
         Controls.Add(body);
         Controls.Add(footer);
-        AddTitleBar("");
+        var bar = AddTitleBar("");
+        heroTitle = (Label)bar.Controls[1];
+        heroTitle.Font = Theme.Headline;
 
         // Заполнение
         categorySwitch.SelectedIndex = Math.Max(0, Array.IndexOf(Vault.Categories, note.Category));
@@ -200,14 +184,6 @@ class NoteForm : RoundForm
         return new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Theme.Base };
     }
 
-    static (string Glyph, Color Color) Look(string category) => category switch
-    {
-        Vault.Password => (Theme.GlyphKey, Theme.Green),
-        Vault.Code => (Theme.GlyphCode, Theme.Indigo),
-        Vault.Template => (Theme.GlyphTemplate, Theme.Orange),
-        _ => (Theme.GlyphFile, Theme.Teal)
-    };
-
     string Category => Vault.Categories[categorySwitch.SelectedIndex];
 
     void SetSource(string path)
@@ -229,7 +205,7 @@ class NoteForm : RoundForm
         textPanel.Visible = Category == Vault.Code || (isTemplate && !templateFile);
         modeRow.Visible = isTemplate;
         originalRow.Visible = Category == Vault.FileItem;
-        filePanel.Controls[0].Height = (Category == Vault.FileItem ? 2 : 1) * Theme.RowHeight + 8;
+        filePanel.Controls[0].Height = (Category == Vault.FileItem ? 2 : 1) * Theme.RowHeight + 2;
         if (sourceLabel.Text.Length == 0)
         {
             sourceLabel.Text = "Не выбрано";
@@ -244,7 +220,6 @@ class NoteForm : RoundForm
             _ => "файл"
         };
         heroTitle.Text = note.Id == 0 ? "Новый " + kind : note.Title;
-        heroTile.Invalidate();
         errorLabel.Text = "";
     }
 

@@ -10,7 +10,14 @@
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
     <ApplicationIcon>finza.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Finza</Product>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="installer\**" />
+    <None Remove="installer\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />

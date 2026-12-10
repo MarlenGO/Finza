@@ -44,7 +44,8 @@ class PhotosPanel : UserControl
         "cmakelists.txt", "pom.xml", "build.gradle", "composer.json", ".gitignore", "makefile", ".idea", ".vscode",
         ".venv", "venv", "claude.md", "unity.exe", "project.godot"
     };
-    const int ThumbSize = 150;
+    static readonly int[] ThumbSizes = { 110, 150, 210 };
+    int ThumbSize => Theme.S(ThumbSizes[Math.Max(0, sizeSwitch.SelectedIndex)]);
 
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
@@ -57,19 +58,12 @@ class PhotosPanel : UserControl
         OwnerDraw = true,
         HideSelection = false,
         BorderStyle = BorderStyle.None,
-        BackColor = Theme.Surface
+        BackColor = Theme.Background
     };
-    readonly Label emptyLabel = new Label
-    {
-        Dock = DockStyle.Fill,
-        TextAlign = ContentAlignment.MiddleCenter,
-        Font = Theme.Large,
-        ForeColor = Theme.Muted,
-        BackColor = Theme.Surface,
-        Visible = false
-    };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphPhoto) { Visible = false };
     readonly Segmented mineSwitch = new Segmented("Мои фото", "Все картинки");
-    readonly Segmented periodSwitch = new Segmented("Всё время", "30 дней", "Этот год", "Прошлый год");
+    readonly Choice periodSwitch = new Choice("Период", "Всё время", "30 дней", "Этот год", "Прошлый год");
+    readonly Choice sizeSwitch = new Choice("Размер", "Мелкие", "Средние", "Крупные") { DefaultIndex = 1 };
 
     List<PhotoRow> rows = new();
     int period;     // 0 всё, 1 месяц, 2 этот год, 3 прошлый год
@@ -88,25 +82,30 @@ class PhotosPanel : UserControl
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Фото");
 
-        var filters = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, BackColor = Theme.Background, Padding = new Padding(0, 0, 0, Theme.RowGap) };
-        mineSwitch.Dock = DockStyle.Left;
-        periodSwitch.Dock = DockStyle.Right;
-        filters.Controls.Add(mineSwitch);
-        filters.Controls.Add(periodSwitch);
+        var filters = new Toolbar();
+        filters.AddLeft(mineSwitch).AddLeft(periodSwitch);
+        filters.AddRight(sizeSwitch);
+        sizeSwitch.SelectedIndex = Math.Clamp(int.Parse(Db.GetSetting("photo_size", "1")), 0, 2);
 
         // Размер ячейки задаёт ImageList
-        list.LargeImageList = new ImageList { ImageSize = new Size(ThumbSize, ThumbSize) };
-        // Плотная сетка, как в «Фото» на iPhone
+        list.LargeImageList = new ImageList { ImageSize = new Size(Math.Min(256, ThumbSize), Math.Min(256, ThumbSize)) };
+        // Плотная сетка во всю ширину
         list.HandleCreated += (s, e) => FitGrid();
         list.Resize += (s, e) => FitGrid();
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(12) };
-        card.Controls.Add(new ScrollHost(list));
-        card.Controls.Add(emptyLabel);
+        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        listHost.Controls.Add(new ScrollHost(list));
+        listHost.Controls.Add(emptyLabel);
 
-        Controls.Add(card);
+        Controls.Add(listHost);
         Controls.Add(filters);
         Controls.Add(header);
 
+        sizeSwitch.Changed += i =>
+        {
+            Db.SetSetting("photo_size", i.ToString());
+            list.LargeImageList.ImageSize = new Size(Math.Min(256, ThumbSize), Math.Min(256, ThumbSize));
+            FitGrid();
+        };
         mineSwitch.Changed += i => LoadPhotos();
         periodSwitch.Changed += i =>
         {
@@ -122,8 +121,19 @@ class PhotosPanel : UserControl
         list.DrawItem += DrawPhoto;
         Theme.DoubleBuffer(list);
         SetupPeek();
-        list.SelectedIndexChanged += (s, e) => list.Invalidate();
-        list.VirtualItemsSelectionRangeChanged += (s, e) => list.Invalidate();
+        list.SelectedIndexChanged += (s, e) => { list.Invalidate(); ShowSelectedInfo(); };
+        list.VirtualItemsSelectionRangeChanged += (s, e) => { list.Invalidate(); ShowSelectedInfo(); };
+        list.KeyDown += (s, e) =>
+        {
+            // Пробел — быстрый просмотр
+            if (e.KeyCode == Keys.Space && list.SelectedIndices.Count > 0)
+            {
+                e.SuppressKeyPress = true;
+                PeekAt(list.SelectedIndices[0]);
+            }
+            else if (e.KeyCode == Keys.Enter && Selected() is { } r)
+                ShellUtil.Open(r.Path);
+        };
         list.DoubleClick += (s, e) =>
         {
             var row = Selected();
@@ -131,7 +141,7 @@ class PhotosPanel : UserControl
                 ShellUtil.Open(row.Path);
         };
 
-        var menu = new ContextMenuStrip { Font = Theme.Base };
+        var menu = new ContextMenuStrip();
         menu.Items.Add("Открыть", null, (s, e) => { var r = Selected(); if (r != null) ShellUtil.Open(r.Path); });
         menu.Items.Add("Показать в папке", null, (s, e) => { var r = Selected(); if (r != null) ShellUtil.ShowInExplorer(r.Path); });
         menu.Items.Add("Копировать путь", null, (s, e) => { var r = Selected(); if (r != null) Clipboard.SetText(r.Path); });
@@ -149,6 +159,29 @@ class PhotosPanel : UserControl
         if (list.SelectedIndices.Count == 0)
             return null;
         return rows[list.SelectedIndices[0]];
+    }
+
+    // Сведения о выбранном снимке
+    void ShowSelectedInfo()
+    {
+        int count = list.SelectedIndices.Count;
+        var row = Selected();
+        if (row == null)
+        {
+            StatusChanged?.Invoke("Фото: " + rows.Count);
+            return;
+        }
+        if (count > 1)
+        {
+            StatusChanged?.Invoke($"Выбрано: {count}");
+            return;
+        }
+        var parts = new List<string> { row.Name };
+        if (row.Width > 0)
+            parts.Add($"{row.Width}×{row.Height}");
+        parts.Add(ShellUtil.FormatSize(row.Size));
+        parts.Add(ShellUtil.FormatDate(Db.FromDb(row.SortDate)));
+        StatusChanged?.Invoke(string.Join("    ", parts));
     }
 
     public void Activate()
@@ -238,7 +271,8 @@ class PhotosPanel : UserControl
         list.Invalidate();
         list.Parent.Visible = rows.Count > 0;
         emptyLabel.Visible = rows.Count == 0;
-        emptyLabel.Text = "Ничего не найдено";
+        emptyLabel.Text = "Фотографий не найдено";
+        emptyLabel.Invalidate();
     }
 
 
@@ -380,17 +414,18 @@ class PhotosPanel : UserControl
     }
 
 
-    int tileSize = ThumbSize;
+    int tileSize = 150;
 
     // Колонки на всю ширину, зазор 4
     void FitGrid()
     {
-        int width = list.Width - SystemInformation.VerticalScrollBarWidth - 10;
+        int width = list.Width - SystemInformation.VerticalScrollBarWidth - Theme.S(8);
         if (!list.IsHandleCreated || width < 100)
             return;
-        int columns = Math.Max(1, width / (ThumbSize + 4));
+        int gap = Theme.S(4);
+        int columns = Math.Max(1, width / (ThumbSize + gap));
         int step = width / columns;
-        tileSize = step - 4;
+        tileSize = step - gap;
         SendMessage(list.Handle, 0x1000 + 53, IntPtr.Zero, (IntPtr)(step | (step << 16)));
         list.Invalidate();
     }
@@ -406,11 +441,11 @@ class PhotosPanel : UserControl
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
 
-        using (var back = new SolidBrush(Theme.Surface))
+        using (var back = new SolidBrush(Theme.Background))
             g.FillRectangle(back, bounds);
 
         int size = tileSize;
-        var tile = new Rectangle(bounds.X + (bounds.Width - size) / 2, bounds.Y + 2, size, size);
+        var tile = new Rectangle(bounds.X + (bounds.Width - size) / 2, bounds.Y + Theme.S(2), size, size);
 
         Image image;
         bool failed;
@@ -420,7 +455,7 @@ class PhotosPanel : UserControl
             failed = noThumb.Contains(row.Path);
         }
 
-        using var path = Theme.RoundRect(tile, 4);
+        using var path = Theme.RoundRect(tile, Theme.S(2));
         if (image != null)
         {
             // Квадрат с обрезкой по краям
@@ -432,26 +467,28 @@ class PhotosPanel : UserControl
             g.DrawImage(image, tile.X + (size - w) / 2, tile.Y + (size - h) / 2, w, h);
             g.ResetClip();
             // Тонкий контур для светлых снимков
-            using var edge = new Pen(Color.FromArgb(18, 0, 0, 0));
+            using var edge = new Pen(Color.FromArgb(Theme.Dark ? 30 : 18, Theme.Dark ? 255 : 0, Theme.Dark ? 255 : 0, Theme.Dark ? 255 : 0));
             g.DrawPath(edge, path);
         }
         else
         {
-            using var placeholder = new SolidBrush(Theme.FieldOnCard);
+            using var placeholder = new SolidBrush(Theme.Fill);
             g.FillPath(placeholder, path);
-            if (!failed)
+            // Не читается — значок
+            if (failed)
+                Theme.DrawGlyph(g, Theme.GlyphPhoto, tile, Theme.Disabled, Theme.IconsLarge);
+            else
                 RequestThumb(row);
         }
 
         if (selected)
         {
-            // Светлая вуаль и синяя галочка
-            using (var veil = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
-                g.FillPath(veil, path);
-            var circle = new Rectangle(tile.Right - 30, tile.Bottom - 30, 24, 24);
-            using (var ring = new SolidBrush(Color.White))
-                g.FillEllipse(ring, circle.X - 2, circle.Y - 2, circle.Width + 4, circle.Height + 4);
-            Theme.DrawCheck(g, circle, true, false);
+            // Синяя рамка и отметка
+            using (var pen = new Pen(Theme.Accent, Theme.S(3)) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset })
+                g.DrawRectangle(pen, tile);
+            int box = Theme.S(20);
+            var check = new Rectangle(tile.X + Theme.S(8), tile.Y + Theme.S(8), box, box);
+            Theme.DrawCheck(g, check, true);
         }
     }
 
@@ -489,13 +526,20 @@ class PhotosPanel : UserControl
                 return;
             if (Form.ActiveForm != FindForm() || !list.ClientRectangle.Contains(list.PointToClient(Cursor.Position)))
                 return;
-            peekedIndex = hoverIndex;
-            var row = rows[hoverIndex];
-            Image thumb;
-            lock (thumbs)
-                thumbs.TryGetValue(row.Path, out thumb);
-            new PhotoPeek(FindForm(), row.Path, thumb).Show(FindForm());
+            PeekAt(hoverIndex);
         };
+    }
+
+    void PeekAt(int index)
+    {
+        if (index < 0 || index >= rows.Count)
+            return;
+        peekedIndex = index;
+        var row = rows[index];
+        Image thumb;
+        lock (thumbs)
+            thumbs.TryGetValue(row.Path, out thumb);
+        new PhotoPeek(FindForm(), row.Path, thumb).Show(FindForm());
     }
     // Только для видимых — DrawItem вызывается лишь для них
     void RequestThumb(PhotoRow row)

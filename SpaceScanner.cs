@@ -341,7 +341,8 @@ static class SpaceScanner
         "Документы" => Theme.Green,
         "Архивы" => Theme.Brown,
         "Программы и игры" => Theme.Indigo,
-        "Папка" => Theme.Accent,
+        // Папки — спокойный сине-серый
+        "Папка" => Theme.Dark ? Color.FromArgb(58, 84, 116) : Color.FromArgb(122, 152, 190),
         _ => Theme.Gray
     };
 }

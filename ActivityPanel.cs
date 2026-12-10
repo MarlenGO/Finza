@@ -9,19 +9,18 @@ class ActivityPanel : UserControl
     static readonly string[] TypeKeys = { null, "dir", "doc", "img", "video", "zip", "exe" };
 
     readonly TextBox searchBox;
-    readonly Segmented kindSwitch = new Segmented("Все", "Открыт", "Создан", "Скачан", "Изменён", "Перемещён", "Удалён");
-    readonly Segmented periodSwitch = new Segmented("Сегодня", "Вчера", "7 дней", "30 дней", "Всё");
-    readonly Segmented typeSwitch = new Segmented("Все типы", "Папки", "Документы", "Картинки", "Видео", "Архивы", "Программы");
-    readonly Panel driveHolder = new Panel { Dock = DockStyle.Right, BackColor = Theme.Background };
-    readonly PillButton folderButton = new PillButton("Любая папка", ButtonKind.Gray) { Dock = DockStyle.Right };
-    readonly PillButton allButton = new PillButton("Все события", ButtonKind.Tinted) { Dock = DockStyle.Right, Visible = false };
+    readonly Choice kindSwitch = new Choice("Событие", "Все", "Открыт", "Создан", "Скачан", "Изменён", "Перемещён", "Удалён");
+    readonly Choice periodSwitch = new Choice("Период", "Сегодня", "Вчера", "7 дней", "30 дней", "Всё время") { DefaultIndex = 2 };
+    readonly Choice typeSwitch = new Choice("Тип", "Все", "Папки", "Документы", "Картинки", "Видео", "Архивы", "Программы");
+    readonly Choice driveSwitch = new Choice("Диск", "Все") { Visible = false };
+    readonly PillButton folderButton = new PillButton("Любая папка", ButtonKind.Tinted) { Glyph = Theme.GlyphFolder };
+    readonly PillButton allButton = new PillButton("Все события", ButtonKind.Subtle) { Glyph = Theme.GlyphBack, Visible = false };
     readonly PreviewPane preview = new PreviewPane { Dock = DockStyle.Right };
     readonly ListView list = new ListView { Dock = DockStyle.Fill, View = View.Details, HideSelection = false };
-    readonly Label emptyLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Large, ForeColor = Theme.Muted, BackColor = Theme.Surface };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphActivity);
     readonly System.Windows.Forms.Timer typing = new System.Windows.Forms.Timer { Interval = 250 };
     readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 1500 };
 
-    Segmented driveSwitch;
     List<string> drives = new();
     string folder;
     List<string> related;
@@ -35,27 +34,13 @@ class ActivityPanel : UserControl
         var header = Theme.MakeHeader("Активность");
 
         var boxPanel = Theme.MakeSearchBox(out searchBox, true);
-        boxPanel.Dock = DockStyle.Fill;
-        var boxRow = new Panel { Dock = DockStyle.Top, Height = boxPanel.Height, BackColor = Theme.Background };
-        boxRow.Controls.Add(boxPanel);
+        var boxRow = new Toolbar { Height = boxPanel.Height + Theme.RowGap };
+        boxRow.Stretch(boxPanel);
 
-        // Событие, тип, затем период и место
-        var kindRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background };
-        kindSwitch.Dock = DockStyle.Left;
-        kindRow.Controls.Add(kindSwitch);
-
-        var typeRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background };
-        typeSwitch.Dock = DockStyle.Left;
-        typeRow.Controls.Add(typeSwitch);
-
-        var placeRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + 2 * Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, Theme.RowGap), BackColor = Theme.Background };
-        periodSwitch.Dock = DockStyle.Left;
-        placeRow.Controls.Add(periodSwitch);
-        placeRow.Controls.Add(allButton);
-        placeRow.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
-        placeRow.Controls.Add(folderButton);
-        placeRow.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
-        placeRow.Controls.Add(driveHolder);
+        // Все фильтры одним рядом
+        var filterRow = new Toolbar();
+        filterRow.AddLeft(periodSwitch).AddLeft(kindSwitch).AddLeft(typeSwitch).AddLeft(driveSwitch).AddLeft(folderButton);
+        filterRow.AddRight(allButton);
         periodSwitch.SelectedIndex = 2;
 
         Theme.StyleList(list);
@@ -64,21 +49,20 @@ class ActivityPanel : UserControl
         list.Columns.Add("Событие", 120);
         list.Columns.Add("Когда", 130);
         list.Columns.Add("Папка", 300);
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(new ScrollHost(list));
-        card.Controls.Add(emptyLabel);
+        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        listHost.Controls.Add(new ScrollHost(list));
+        listHost.Controls.Add(emptyLabel);
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
-        body.Controls.Add(card);
+        body.Controls.Add(listHost);
         body.Controls.Add(new PreviewSplitter(preview, "preview_width"));
         body.Controls.Add(preview);
 
         Controls.Add(body);
-        Controls.Add(placeRow);
-        Controls.Add(typeRow);
-        Controls.Add(kindRow);
+        Controls.Add(filterRow);
         Controls.Add(boxRow);
         Controls.Add(header);
 
+        driveSwitch.Changed += i => Reload();
         kindSwitch.Changed += i => Reload();
         periodSwitch.Changed += i => Reload();
         typeSwitch.Changed += i => Reload();
@@ -120,7 +104,7 @@ class ActivityPanel : UserControl
         list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) OpenSelected(); };
         list.SelectedIndexChanged += (s, e) => preview.ShowFile(Selected()?.Path);
 
-        var menu = new ContextMenuStrip { Font = Theme.Base };
+        var menu = new ContextMenuStrip();
         menu.Items.Add("Открыть", null, (s, e) => OpenSelected());
         menu.Items.Add("Показать в папке", null, (s, e) => { if (Selected() is { } r) ShellUtil.ShowInExplorer(r.Path); });
         menu.Items.Add("Свойства", null, (s, e) => { if (Selected() is { } r) ShellUtil.ShowProperties(r.Path); });
@@ -143,15 +127,11 @@ class ActivityPanel : UserControl
     void UpdateDrives()
     {
         var ready = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable).Select(d => d.Name).ToList();
-        if (driveSwitch != null && ready.SequenceEqual(drives))
+        if (ready.SequenceEqual(drives))
             return;
         drives = ready;
-        driveHolder.Controls.Clear();
-        driveSwitch = new Segmented(drives.Select(d => d.TrimEnd('\\')).Prepend("Все диски").ToArray()) { Dock = DockStyle.Right };
-        driveSwitch.Changed += i => Reload();
-        driveHolder.Width = drives.Count > 1 ? driveSwitch.Width : 0;
-        if (drives.Count > 1)
-            driveHolder.Controls.Add(driveSwitch);
+        driveSwitch.SetItems(drives.Select(d => d.TrimEnd('\\')).Prepend("Все").ToArray());
+        driveSwitch.Visible = drives.Count > 1;
     }
 
     ActivityRow Selected() => list.SelectedItems.Count == 0 ? null : (ActivityRow)list.SelectedItems[0].Tag;
@@ -173,6 +153,7 @@ class ActivityPanel : UserControl
         {
             folder = null;
             folderButton.Text = "Любая папка";
+            folderButton.Glyph = Theme.GlyphFolder;
             Reload();
             return;
         }
@@ -181,6 +162,8 @@ class ActivityPanel : UserControl
             return;
         folder = dialog.SelectedPath;
         folderButton.Text = Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder;
+        // Нажатие снова — сбросить папку
+        folderButton.Glyph = Theme.GlyphClose;
         Reload();
     }
 
@@ -198,8 +181,7 @@ class ActivityPanel : UserControl
         if (row == null)
             return;
         string dir = row.IsDir ? row.Path : Path.GetDirectoryName(row.Path);
-        if (MessageBox.Show(this, $"Не записывать события в папке\n{dir}?\n\nВернуть можно в Настройках.", "Активность",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+        if (!Dialog.Confirm(this, "Не следить за папкой", $"События в папке {dir} больше не будут записываться. Вернуть можно в Настройках.", "Не следить"))
             return;
         var list = ActivityLog.Excluded();
         list.Add(dir);
@@ -266,6 +248,7 @@ class ActivityPanel : UserControl
         if (my != version)
             return;
         Show(rows);
+        Theme.SetHighlight(list, q.Words);
 
         string understood = text.Length > 0 && !q.IsEmpty ? (q.ByAi ? "Gemini понял: " : "Понял: ") + q.Describe() + ".   " : "";
         string status = related != null ? $"События файла «{relatedName}»: {rows.Count}"

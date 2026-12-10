@@ -7,15 +7,25 @@ class SpacePanel : UserControl
 
     enum View { Map, List, Files, Folders, Types, Exts, Small, Old, Changes }
 
-    readonly FlowLayoutPanel drivesRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 92, BackColor = Theme.Background, WrapContents = false, AutoScroll = false };
-    readonly Segmented viewSwitch = new Segmented("Карта", "Список", "Файлы", "Папки", "Типы", "Расширения", "Мелочь", "Старые", "Изменения");
-    readonly PillButton analyzeButton = new PillButton("Анализировать", ButtonKind.Primary) { Dock = DockStyle.Right };
-    readonly PillButton upButton = new PillButton("Наверх", ButtonKind.Gray) { Dock = DockStyle.Left };
-    readonly Label pathLabel = new Label { Dock = DockStyle.Fill, Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Theme.Surface, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Padding = new Padding(8, 0, 8, 0) };
+    readonly FlowLayoutPanel drivesRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.S(84) + Theme.RowGap, Padding = new Padding(0, 0, 0, Theme.RowGap), BackColor = Theme.Background, WrapContents = false, AutoScroll = false };
+    // Вид: карта или список, либо один из отчётов
+    readonly Segmented viewSwitch = new Segmented("Карта", "Список");
+    readonly Choice reportSwitch = new Choice("Отчёт", "Крупные файлы", "Крупные папки", "Типы", "Расширения", "Мелочь", "Старые", "Изменения") { DefaultIndex = -1 };
+    readonly PillButton analyzeButton = new PillButton("Анализировать", ButtonKind.Primary);
+    readonly PillButton upButton = new PillButton("", ButtonKind.Subtle) { Glyph = Theme.GlyphUp };
+    readonly Label pathLabel = new Label { Dock = DockStyle.Fill, Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Theme.Background, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
     readonly Treemap map = new Treemap { Dock = DockStyle.Fill };
     readonly ListView list = new ListView { Dock = DockStyle.Fill, View = System.Windows.Forms.View.Details, HideSelection = false };
-    readonly Panel listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
-    readonly Label emptyLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Large, ForeColor = Theme.Muted, BackColor = Theme.Surface };
+    readonly Panel listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+    readonly EmptyView emptyLabel = new EmptyView(Theme.GlyphDrive);
+
+    int ViewIndex => reportSwitch.SelectedIndex >= 0 ? reportSwitch.SelectedIndex + 2 : Math.Max(0, viewSwitch.SelectedIndex);
+
+    void SetView(int index)
+    {
+        viewSwitch.SelectedIndex = index < 2 ? index : -1;
+        reportSwitch.SelectedIndex = index < 2 ? -1 : index - 2;
+    }
 
     readonly List<DriveCard> cards = new();
     DriveCard current;
@@ -32,32 +42,42 @@ class SpacePanel : UserControl
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Пространство");
 
-        var toolRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + 2 * Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, Theme.RowGap), BackColor = Theme.Background };
-        viewSwitch.Dock = DockStyle.Left;
-        toolRow.Controls.Add(viewSwitch);
+        header.AddAction(analyzeButton);
 
-        // Наверх, путь, анализ
-        var barRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + 10, Padding = new Padding(0, 2, 0, 8), BackColor = Theme.Surface };
-        barRow.Controls.Add(pathLabel);
-        barRow.Controls.Add(upButton);
-        barRow.Controls.Add(analyzeButton);
+        // Вид, отчёт, наверх и путь
+        var toolRow = new Toolbar();
+        var pathHost = new Panel { Width = Theme.S(300), BackColor = Theme.Background };
+        pathHost.Controls.Add(pathLabel);
+        toolRow.AddLeft(viewSwitch).AddLeft(reportSwitch).AddLeft(upButton);
+        toolRow.Stretch(pathHost);
+        Theme.Tip(upButton, "На уровень выше");
+        viewSwitch.SelectedIndex = 0;
+        reportSwitch.SelectedIndex = -1;
 
         Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
         listHost.Controls.Add(new ScrollHost(list));
 
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(8, 4, 8, 8) };
-        card.Controls.Add(map);
-        card.Controls.Add(listHost);
-        card.Controls.Add(emptyLabel);
-        card.Controls.Add(barRow);
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(0, 0, 0, Theme.S(12)) };
+        body.Controls.Add(map);
+        body.Controls.Add(listHost);
+        body.Controls.Add(emptyLabel);
 
-        Controls.Add(card);
+        Controls.Add(body);
         Controls.Add(toolRow);
         Controls.Add(drivesRow);
         Controls.Add(header);
 
-        viewSwitch.Changed += i => ShowView();
+        viewSwitch.Changed += i =>
+        {
+            reportSwitch.SelectedIndex = -1;
+            ShowView();
+        };
+        reportSwitch.Changed += i =>
+        {
+            viewSwitch.SelectedIndex = -1;
+            ShowView();
+        };
         analyzeButton.Click += (s, e) => Analyze();
         upButton.Click += (s, e) => GoUp();
         map.ItemClicked += item =>
@@ -99,7 +119,7 @@ class SpacePanel : UserControl
 
     static ContextMenuStrip MakeMenu(string path, bool isFolder)
     {
-        var menu = new ContextMenuStrip { Font = Theme.Base };
+        var menu = new ContextMenuStrip();
         if (isFolder)
             menu.Items.Add("Открыть папку", null, (s, e) => ShellUtil.Open(path));
         else
@@ -240,8 +260,8 @@ class SpacePanel : UserControl
     void Open(SpaceDir dir)
     {
         folder = dir;
-        if (viewSwitch.SelectedIndex > 1)
-            viewSwitch.SelectedIndex = 1;
+        if (ViewIndex > 1)
+            SetView(1);
         ShowView();
     }
 
@@ -258,7 +278,7 @@ class SpacePanel : UserControl
     {
         if (list.SelectedItems.Count == 0 || list.SelectedItems[0].Tag is not string path)
             return;
-        if (dirs != null && dirs.TryGetValue(path, out var d) && (View)viewSwitch.SelectedIndex is View.List or View.Folders or View.Small or View.Changes)
+        if (dirs != null && dirs.TryGetValue(path, out var d) && (View)ViewIndex is View.List or View.Folders or View.Small or View.Changes)
             Open(d);
         else
             ShellUtil.ShowInExplorer(path);
@@ -299,7 +319,7 @@ class SpacePanel : UserControl
         {
             items.Add(new TreemapItem
             {
-                Label = "Мелкие файлы и папки", Size = rest, Color = Theme.Dark ? Color.FromArgb(72, 72, 76) : Color.FromArgb(199, 199, 204),
+                Label = "Мелкие файлы и папки", Size = rest, Color = Theme.Gray,
                 Detail = $"Мелкие файлы и папки   {ShellUtil.FormatSize(rest)}"
             });
         }
@@ -308,7 +328,7 @@ class SpacePanel : UserControl
 
     void ShowView()
     {
-        var view = (View)viewSwitch.SelectedIndex;
+        var view = (View)ViewIndex;
         upButton.Visible = view is View.Map or View.List && folder?.Parent != null;
         UpdateAnalyzeButton();
         if (scan == null || dirs == null || folder == null)
@@ -317,6 +337,7 @@ class SpacePanel : UserControl
             emptyLabel.Visible = true;
             emptyLabel.Text = scan == null && scanning != null && scanningDrive == current?.Drive.Name ? "Анализирую диск…"
                 : scan == null ? "Этот диск ещё не анализировали" : "Загружаю…";
+            emptyLabel.Invalidate();
             pathLabel.Text = "";
             ShowSummary();
             return;
@@ -501,7 +522,7 @@ class SpacePanel : UserControl
             return;
         }
         var parts = new List<string>();
-        if ((View)viewSwitch.SelectedIndex == View.Changes && changesNote != null)
+        if ((View)ViewIndex == View.Changes && changesNote != null)
             parts.Add(changesNote);
         else
         {

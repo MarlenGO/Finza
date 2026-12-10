@@ -5,6 +5,9 @@ class SettingsPanel : UserControl
 {
     public event Action<string> StatusChanged;
     public event Action RestartRequested;
+    public event Action RootsRequested;
+    public event Action RescanRequested;
+    public event Action UpdateRequested;
 
     static readonly string[] ThemeKeys = { "system", "light", "dark" };
     static readonly int[] KeepDays = { 30, 90, 180, 365 };
@@ -14,11 +17,13 @@ class SettingsPanel : UserControl
     readonly Segmented themeSwitch = new Segmented("Как в Windows", "Светлая", "Тёмная");
     readonly Toggle activityToggle = new Toggle("");
     readonly Segmented keepSwitch = new Segmented("30 дней", "90 дней", "Полгода", "Год");
+    readonly Label rootsLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Muted, BackColor = Theme.Surface, AutoEllipsis = true };
     readonly Label excludeLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Muted, BackColor = Theme.Surface };
     readonly Label inboxLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Muted, BackColor = Theme.Surface, AutoEllipsis = true };
     readonly TextBox masksBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Theme.Base };
     readonly Toggle autoToggle = new Toggle("");
     readonly Toggle contentToggle = new Toggle("");
+    readonly Toggle updateToggle = new Toggle("");
     readonly Label contentLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Muted, BackColor = Theme.Surface, AutoEllipsis = true };
     readonly Segmented aiSwitch = new Segmented("Выключен", "На компьютере", "Gemini");
     readonly Label geminiLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Muted, BackColor = Theme.Surface };
@@ -30,11 +35,15 @@ class SettingsPanel : UserControl
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Настройки");
 
-        var page = new Panel { BackColor = Theme.Background, AutoScroll = true, Padding = new Padding(0, 0, 24, 24) };
+        var page = new Panel { BackColor = Theme.Background, AutoScroll = true, Padding = new Padding(0, 0, Theme.S(24), Theme.S(24)) };
         var blocks = new List<Control>
         {
             Caption("Оформление"),
             Theme.MakeGroup(Theme.MakeRow("Тема", Hold(themeSwitch), true, LabelWidth)),
+            Caption("Индекс"),
+            Theme.MakeGroup(
+                Theme.MakeRow("Диски для поиска", WithButton(rootsLabel, "Изменить…", () => RootsRequested?.Invoke()), false, LabelWidth),
+                Theme.MakeRow("Обновление", WithButton(new Label { Dock = DockStyle.Fill, BackColor = Theme.Surface }, "Обновить индекс", () => RescanRequested?.Invoke()), true, LabelWidth)),
             Caption("Активность"),
             Theme.MakeGroup(
                 Theme.MakeRow("Записывать", Hold(activityToggle), false, LabelWidth),
@@ -57,7 +66,12 @@ class SettingsPanel : UserControl
             Caption("Умный поиск"),
             Theme.MakeGroup(
                 Theme.MakeRow("Режим", Hold(aiSwitch), false, LabelWidth),
-                Theme.MakeRow("Gemini", WithButton(geminiLabel, "Ключ и модель…", EditGemini), true, LabelWidth))
+                Theme.MakeRow("Gemini", WithButton(geminiLabel, "Ключ и модель…", EditGemini), true, LabelWidth)),
+            Caption("Обновления"),
+            Theme.MakeGroup(
+                Theme.MakeRow("Версия", WithButton(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Muted, BackColor = Theme.Surface, Text = "Finza " + Updater.CurrentText },
+                    "Проверить…", () => UpdateRequested?.Invoke()), false, LabelWidth),
+                Theme.MakeRow("Проверять сами", Hold(updateToggle), true, LabelWidth))
         };
         for (int i = blocks.Count - 1; i >= 0; i--)
             page.Controls.Add(blocks[i]);
@@ -72,8 +86,7 @@ class SettingsPanel : UserControl
             if (loading)
                 return;
             Db.SetSetting("theme", ThemeKeys[i]);
-            if (MessageBox.Show(this, "Тема применится после перезапуска Finza. Перезапустить сейчас?", "Тема",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (Dialog.Confirm(this, "Тема", "Тема применится после перезапуска Finza. Перезапустить сейчас?", "Перезапустить"))
                 RestartRequested?.Invoke();
         };
         activityToggle.Changed += () => Db.SetSetting("activity_on", activityToggle.Checked ? "1" : "0");
@@ -89,8 +102,7 @@ class SettingsPanel : UserControl
         };
         autoToggle.Changed += () =>
         {
-            if (autoToggle.Checked && MessageBox.Show(this, "Finza будет сама переносить новые файлы, подходящие под правила, в папки категорий. Всё попадёт в Журнал уборки. Включить?",
-                    "Входящие", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            if (autoToggle.Checked && !Dialog.Confirm(this, "Раскладывать сами", "Finza будет сама переносить новые файлы, подходящие под правила, в папки категорий. Всё попадёт в Журнал уборки.", "Включить"))
             {
                 autoToggle.Checked = false;
                 return;
@@ -108,8 +120,7 @@ class SettingsPanel : UserControl
         {
             if (loading)
                 return;
-            if (i == 2 && MessageBox.Show(this, "В Gemini будет уходить только текст запроса, без имён файлов, их содержимого и истории. Включить?",
-                    "Умный поиск", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            if (i == 2 && !Dialog.Confirm(this, "Умный поиск через Gemini", "В Gemini будет уходить только текст запроса, без имён файлов, их содержимого и истории.", "Включить"))
             {
                 loading = true;
                 aiSwitch.SelectedIndex = Math.Max(0, Array.IndexOf(AiKeys, QueryParser.AiMode));
@@ -118,13 +129,14 @@ class SettingsPanel : UserControl
             }
             Db.SetSetting("ai_mode", AiKeys[i]);
         };
+        updateToggle.Changed += () => Db.SetSetting("update_check", updateToggle.Checked ? "1" : "0");
         statsTimer.Tick += (s, e) => UpdateStats();
         VisibleChanged += (s, e) => statsTimer.Enabled = Visible;
     }
 
     static Label Caption(string text)
     {
-        return new Label { Text = text, Dock = DockStyle.Top, Height = 40, Font = Theme.Headline, ForeColor = Theme.Text, Padding = new Padding(16, 0, 0, 6), TextAlign = ContentAlignment.BottomLeft };
+        return new Label { Text = text, Dock = DockStyle.Top, Height = Theme.S(40), Font = Theme.Bold, ForeColor = Theme.Text, Padding = new Padding(Theme.S(2), 0, 0, Theme.S(8)), TextAlign = ContentAlignment.BottomLeft };
     }
 
     // Переключатель по центру строки
@@ -156,6 +168,7 @@ class SettingsPanel : UserControl
         masksBox.Text = Inbox.ExcludeText;
         autoToggle.Checked = Inbox.AutoSort;
         contentToggle.Checked = ContentIndex.Enabled;
+        updateToggle.Checked = Updater.AutoCheck;
         loading = true;
         aiSwitch.SelectedIndex = Math.Max(0, Array.IndexOf(AiKeys, QueryParser.AiMode));
         loading = false;
@@ -166,6 +179,8 @@ class SettingsPanel : UserControl
 
     void UpdateLabels()
     {
+        var roots = Indexer.GetRoots();
+        rootsLabel.Text = roots.Count == 0 ? "Не выбраны" : string.Join(", ", roots.Select(r => r.TrimEnd('\\')));
         int excluded = ActivityLog.Excluded().Count;
         excludeLabel.Text = excluded == 0 ? "Нет" : $"Папок: {excluded}";
         var paused = Inbox.Paused();
@@ -223,8 +238,7 @@ class SettingsPanel : UserControl
 
     void ClearHistory()
     {
-        if (MessageBox.Show(this, "Удалить всю историю активности? Сами файлы не затрагиваются.", "Активность",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
+        if (!Dialog.Confirm(this, "Очистить историю", "Удалить всю историю активности? Сами файлы не затрагиваются.", "Очистить", true))
             return;
         ActivityLog.Clear();
         StatusChanged?.Invoke("История очищена");
@@ -264,29 +278,25 @@ class FolderListForm : RoundForm
         Resizable = false;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
-        Size = new Size(560, 420);
-        Padding = new Padding(4);
+        Size = new Size(Theme.S(580), Theme.S(440));
+        Padding = new Padding(1);
         checks = marked != null;
         Marked = marked ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string f in folders)
             list.Items.Add(f);
 
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 8, 28, 0) };
-        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(6, 4, 2, 4) };
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(Theme.S(20), Theme.S(4), Theme.S(20), Theme.S(12)) };
+        var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, BorderColor = Theme.Border, Padding = new Padding(1, Theme.S(4), 1, Theme.S(4)) };
         card.Controls.Add(new ScrollHost(list));
         body.Controls.Add(card);
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 72, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 20) };
-        var ok = new PillButton("Готово", ButtonKind.Primary) { Dock = DockStyle.Right, DialogResult = DialogResult.OK };
-        var cancel = new PillButton("Отмена", ButtonKind.Gray) { Dock = DockStyle.Right, DialogResult = DialogResult.Cancel };
-        var add = new PillButton("Добавить…", ButtonKind.Tinted) { Dock = DockStyle.Left };
-        var remove = new PillButton("Убрать", ButtonKind.Gray) { Dock = DockStyle.Left, Enabled = false };
-        footer.Controls.Add(cancel);
-        footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
-        footer.Controls.Add(ok);
-        footer.Controls.Add(remove);
-        footer.Controls.Add(new Panel { Dock = DockStyle.Left, Width = Theme.Gap, BackColor = Theme.Background });
-        footer.Controls.Add(add);
+        var footer = new DialogFooter();
+        var ok = new PillButton("Готово", ButtonKind.Primary) { DialogResult = DialogResult.OK };
+        var cancel = new PillButton("Отмена", ButtonKind.Tinted) { DialogResult = DialogResult.Cancel };
+        var add = new PillButton("Добавить…", ButtonKind.Tinted) { Glyph = Theme.GlyphAdd };
+        var remove = new PillButton("Убрать", ButtonKind.Tinted) { Enabled = false };
+        footer.AddLeft(add).AddLeft(remove);
+        footer.AddRight(cancel).AddRight(ok);
         AcceptButton = ok;
         CancelButton = cancel;
 
@@ -300,7 +310,7 @@ class FolderListForm : RoundForm
         {
             int index = list.IndexFromPoint(e.Location);
             // Клик по кружку — отметка
-            if (!checks || index < 0 || e.X > 56)
+            if (!checks || index < 0 || e.X > Theme.S(48))
                 return;
             string f = (string)list.Items[index];
             if (!Marked.Remove(f))
@@ -334,22 +344,23 @@ class FolderListForm : RoundForm
         var r = e.Bounds;
         string folder = (string)list.Items[e.Index];
         bool selected = (e.State & DrawItemState.Selected) != 0;
-        using (var back = new SolidBrush(selected ? Theme.Hover : Theme.Surface))
+        using (var back = new SolidBrush(selected ? Theme.Selection : Theme.Surface))
             g.FillRectangle(back, r);
-        int x = r.X + 16;
+        int x = r.X + Theme.S(14);
         if (checks)
         {
-            Theme.DrawCheck(g, new Rectangle(x, r.Y + (r.Height - 20) / 2, 20, 20), Marked.Contains(folder), false);
-            x += 34;
+            int box = Theme.S(18);
+            Theme.DrawCheck(g, new Rectangle(x, r.Y + (r.Height - box) / 2, box, box), Marked.Contains(folder));
+            x += box + Theme.S(12);
         }
         var icons = ShellIcons.Small;
         int iconIndex = ShellIcons.GetIndex(folder, true);
         if (iconIndex >= 0 && iconIndex < icons.Images.Count)
         {
             icons.Draw(g, x, r.Y + (r.Height - icons.ImageSize.Height) / 2, iconIndex);
-            x += icons.ImageSize.Width + 10;
+            x += icons.ImageSize.Width + Theme.S(4);
         }
-        TextRenderer.DrawText(g, folder, Theme.Base, new Rectangle(x, r.Y, r.Right - x - 12, r.Height), Theme.Text,
+        TextRenderer.DrawText(g, folder, Theme.Base, new Rectangle(x, r.Y, r.Right - x - Theme.S(12), r.Height), Theme.Text,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
         if (e.Index < list.Items.Count - 1)
         {

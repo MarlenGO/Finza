@@ -4,8 +4,8 @@ class MainForm : RoundForm
 {
     readonly Indexer indexer = new Indexer();
 
-    readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(30, 22, 26, 6) };
-    readonly Label statusLabel = new Label { Dock = DockStyle.Bottom, Height = 26, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
+    readonly Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+    readonly StatusBar statusBar = new StatusBar();
 
     readonly SearchPanel searchPanel = new SearchPanel { Dock = DockStyle.Fill };
     readonly PhotosPanel photosPanel = new PhotosPanel { Dock = DockStyle.Fill };
@@ -19,10 +19,16 @@ class MainForm : RoundForm
     DateTime lastOverflow;
 
     readonly List<(NavButton Button, Control Page)> nav = new();
-    readonly Label indexLabel = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted, Padding = new Padding(17, 0, 10, 4) };
-    readonly ProgressBar progressBar = new ProgressBar { Dock = DockStyle.Top, Height = 4, Style = ProgressBarStyle.Marquee, Visible = false };
+    readonly Label indexLabel = new Label { Dock = DockStyle.Fill, Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Theme.Sidebar, TextAlign = ContentAlignment.MiddleLeft };
+    readonly BusyLine busyLine = new BusyLine { Dock = DockStyle.Top, BackColor = Theme.Sidebar, Visible = false };
+    readonly PillButton rescanButton = new PillButton("", ButtonKind.Subtle) { Glyph = Theme.GlyphRefresh, Dock = DockStyle.Right };
     readonly NotifyIcon tray = new NotifyIcon();
     readonly QuickSearchForm quick = new QuickSearchForm();
+    readonly PillButton updateButton = new PillButton("", ButtonKind.Tinted) { Glyph = Theme.GlyphDownload, Dock = DockStyle.Fill };
+    readonly Panel updateRow = new Panel { Dock = DockStyle.Top, BackColor = Theme.Sidebar, Visible = false };
+    readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
+    Panel bottom;
+    Updater.Release update;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
@@ -35,68 +41,94 @@ class MainForm : RoundForm
 
     public MainForm()
     {
-        caption = new CaptionButtons(this, true);
+        caption = new CaptionButtons(this, true) { BackColor = Theme.Background };
         Text = "Finza";
         Icon = Logo.MakeIcon(64);
-        Size = new Size(1180, 740);
-        MinimumSize = new Size(900, 640);
+        // Не больше рабочей области экрана
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        Size = new Size(Math.Min(Theme.S(1200), area.Width * 92 / 100), Math.Min(Theme.S(760), area.Height * 92 / 100));
+        MinimumSize = new Size(Math.Min(Theme.S(960), area.Width * 80 / 100), Math.Min(Theme.S(620), area.Height * 80 / 100));
         StartPosition = FormStartPosition.CenterScreen;
         Font = Theme.Base;
-        BackColor = Theme.Background;
+        BackColor = Theme.Sidebar;
         KeyPreview = true;
-        Padding = new Padding(4);
+        Padding = new Padding(1);
 
         // Боковое меню
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 230, BackColor = Theme.Sidebar };
-        // Логотип на уровне заголовка
-        var logo = new Panel { Dock = DockStyle.Top, Height = 82, BackColor = Theme.Sidebar };
-        var logoFont = new Font(Theme.Title.FontFamily, 17f, FontStyle.Bold);
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = Theme.S(220), BackColor = Theme.Sidebar };
+        // Значок и имя — в полосе заголовка
+        var logo = new Panel { Dock = DockStyle.Top, Height = Theme.S(48), BackColor = Theme.Sidebar };
         logo.Paint += (s, e) =>
         {
-            Logo.Draw(e.Graphics, new Rectangle(18, 24, 36, 36));
-            TextRenderer.DrawText(e.Graphics, "Finza", logoFont, new Rectangle(64, 24, 150, 36), Theme.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            int size = Theme.S(18);
+            Logo.Draw(e.Graphics, new Rectangle(Theme.S(20), (Theme.S(40) - size) / 2, size, size));
+            TextRenderer.DrawText(e.Graphics, "Finza", Theme.Bold, new Rectangle(Theme.S(48), 0, Theme.S(150), Theme.S(40)), Theme.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         };
         MakeDraggable(logo);
-        MakeDraggable(content);
-        // Тонкая линия между меню и страницей
-        var divider = new Panel { Dock = DockStyle.Right, Width = 1, BackColor = Theme.Border };
+        var divider = Theme.MakeDivider(DockStyle.Right);
 
         var navHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar };
-        AddNav(Theme.GlyphSearch, "Поиск", searchPanel, Theme.Accent);
-        AddNav(Theme.GlyphActivity, "Активность", activityPanel, Theme.Orange);
-        AddNav(Theme.GlyphInbox, "Входящие", inboxPanel, Theme.Indigo);
-        AddNav(Theme.GlyphPhoto, "Фото", photosPanel, Theme.Pink);
-        AddNav(Theme.GlyphBroom, "Уборка", cleanupPanel, Theme.Purple);
-        AddNav(Theme.GlyphDrive, "Пространство", spacePanel, Theme.Teal);
-        AddNav(Theme.GlyphHistory, "Журнал уборки", journalPanel, Theme.Gray);
-        AddNav(Theme.GlyphVault, "Хранилище", notesPanel, Theme.Green);
-        AddNav(Theme.GlyphSettings, "Настройки", settingsPanel, Theme.Gray);
+        AddNav(Theme.GlyphSearch, "Поиск", searchPanel);
+        AddNav(Theme.GlyphActivity, "Активность", activityPanel);
+        AddNav(Theme.GlyphInbox, "Входящие", inboxPanel);
+        AddNav(Theme.GlyphPhoto, "Фото", photosPanel);
+        AddNav(Theme.GlyphBroom, "Уборка", cleanupPanel);
+        AddNav(Theme.GlyphDrive, "Пространство", spacePanel);
+        AddNav(Theme.GlyphHistory, "Журнал уборки", journalPanel);
+        AddNav(Theme.GlyphVault, "Хранилище", notesPanel);
         // Dock=Top кладёт последний сверху
         for (int i = nav.Count - 1; i >= 0; i--)
             navHost.Controls.Add(nav[i].Button);
 
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 130, BackColor = Theme.Sidebar, Padding = new Padding(0, 0, 0, 12) };
-        var rescanLink = MakeSideLink("Обновить индекс");
-        var rootsLink = MakeSideLink("Диски для поиска");
-        bottom.Controls.Add(rootsLink);
-        bottom.Controls.Add(rescanLink);
-        bottom.Controls.Add(progressBar);
-        bottom.Controls.Add(indexLabel);
+        // Низ: настройки и состояние индекса
+        AddNav(Theme.GlyphSettings, "Настройки", settingsPanel);
+        var settingsButton = nav[^1].Button;
+        var indexRow = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(52), BackColor = Theme.Sidebar, Padding = new Padding(Theme.S(20), Theme.S(6), Theme.S(10), Theme.S(10)) };
+        rescanButton.Height = rescanButton.Width = Theme.S(28);
+        Theme.Tip(rescanButton, "Обновить индекс");
+        var rescanHolder = new Panel { Dock = DockStyle.Right, Width = Theme.S(28), BackColor = Theme.Sidebar, Padding = new Padding(0, Theme.S(4), 0, Theme.S(4)) };
+        rescanHolder.Controls.Add(rescanButton);
+        indexRow.Controls.Add(indexLabel);
+        indexRow.Controls.Add(rescanHolder);
+        bottom = new Panel { Dock = DockStyle.Bottom, Height = settingsButton.Height + Theme.S(8) + indexRow.Height + busyLine.Height, BackColor = Theme.Sidebar };
+        var line = new Panel { Dock = DockStyle.Top, Height = Theme.S(8), BackColor = Theme.Sidebar };
+        line.Paint += (s, e) =>
+        {
+            using var pen = new Pen(Theme.Separator);
+            e.Graphics.DrawLine(pen, Theme.S(16), Theme.S(4), line.Width - Theme.S(16), Theme.S(4));
+        };
+        bottom.Controls.Add(indexRow);
+        bottom.Controls.Add(busyLine);
+        bottom.Controls.Add(settingsButton);
+        bottom.Controls.Add(line);
+        // Доступна новая версия
+        updateRow.Height = Theme.ControlHeight + Theme.S(12);
+        updateRow.Padding = new Padding(Theme.S(12), Theme.S(4), Theme.S(12), Theme.S(8));
+        updateRow.Controls.Add(updateButton);
+        bottom.Controls.Add(updateRow);
+        updateButton.Click += (s, e) => InstallUpdate();
+        updateTimer.Tick += (s, e) => CheckUpdate(false);
+        busyLine.Dock = DockStyle.Bottom;
 
         sidebar.Controls.Add(navHost);
         sidebar.Controls.Add(bottom);
         sidebar.Controls.Add(logo);
         sidebar.Controls.Add(divider);
 
+        // Страница: полоса заголовка, поля, строка состояния
+        content.Padding = new Padding(Theme.PagePadding, CaptionButtons.ButtonHeight, Theme.PagePadding, 0);
+        MakeDraggable(content);
         foreach (Control page in new Control[] { searchPanel, activityPanel, inboxPanel, photosPanel, cleanupPanel, spacePanel, journalPanel, notesPanel, settingsPanel })
         {
             page.Visible = false;
             content.Controls.Add(page);
         }
-        content.Controls.Add(statusLabel);
+        var main = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
+        main.Controls.Add(content);
+        main.Controls.Add(statusBar);
 
-        Controls.Add(content);
+        Controls.Add(main);
         Controls.Add(sidebar);
         Controls.Add(caption);
         caption.BringToFront();
@@ -115,19 +147,22 @@ class MainForm : RoundForm
         tray.DoubleClick += (s, e) => ShowFromTray();
 
         // События
-        searchPanel.StatusChanged += text => statusLabel.Text = text;
-        photosPanel.StatusChanged += text => statusLabel.Text = text;
-        cleanupPanel.StatusChanged += text => statusLabel.Text = text;
-        notesPanel.StatusChanged += text => statusLabel.Text = text;
-        activityPanel.StatusChanged += text => statusLabel.Text = text;
-        inboxPanel.StatusChanged += text => { if (inboxPanel.Visible) statusLabel.Text = text; };
+        searchPanel.StatusChanged += text => statusBar.Text = text;
+        photosPanel.StatusChanged += text => statusBar.Text = text;
+        cleanupPanel.StatusChanged += text => statusBar.Text = text;
+        notesPanel.StatusChanged += text => statusBar.Text = text;
+        journalPanel.StatusChanged += text => statusBar.Text = text;
+        activityPanel.StatusChanged += text => statusBar.Text = text;
+        inboxPanel.StatusChanged += text => { if (inboxPanel.Visible) statusBar.Text = text; };
         Inbox.Changed += () => BeginInvoke(UpdateInboxBadge);
-        settingsPanel.StatusChanged += text => statusLabel.Text = text;
+        settingsPanel.StatusChanged += text => statusBar.Text = text;
         settingsPanel.RestartRequested += RestartApp;
+        settingsPanel.RootsRequested += EditRoots;
+        settingsPanel.RescanRequested += () => indexer.StartFullScan();
+        settingsPanel.UpdateRequested += () => CheckUpdate(true);
         indexer.Overflow += () => BeginInvoke(OnOverflow);
-        spacePanel.StatusChanged += text => { if (spacePanel.Visible) statusLabel.Text = text; };
-        rescanLink.Click += (s, e) => indexer.StartFullScan();
-        rootsLink.Click += (s, e) => EditRoots();
+        spacePanel.StatusChanged += text => { if (spacePanel.Visible) statusBar.Text = text; };
+        rescanButton.Click += (s, e) => indexer.StartFullScan();
 
         indexer.Progress += (count, dir) => BeginInvoke(() =>
         {
@@ -136,14 +171,14 @@ class MainForm : RoundForm
         });
         indexer.ScanStarted += () => BeginInvoke(() =>
         {
-            progressBar.Visible = true;
-            rescanLink.Enabled = false;
+            busyLine.Running = true;
+            rescanButton.Enabled = false;
             indexLabel.Text = "Индексирую диски";
         });
         indexer.ScanFinished += () => BeginInvoke(() =>
         {
-            progressBar.Visible = false;
-            rescanLink.Enabled = true;
+            busyLine.Running = false;
+            rescanButton.Enabled = true;
             UpdateIndexInfo();
         });
 
@@ -165,37 +200,24 @@ class MainForm : RoundForm
         });
     }
 
-    void AddNav(string glyph, string text, Control page, Color color)
+    void AddNav(string glyph, string text, Control page)
     {
-        var button = new NavButton(glyph, text, color);
+        var button = new NavButton(glyph, text);
         button.Click += (s, e) => SelectPage(page);
         nav.Add((button, page));
     }
 
-    static LinkLabel MakeSideLink(string text)
-    {
-        return new LinkLabel
-        {
-            Text = text,
-            Dock = DockStyle.Top,
-            Height = 26,
-            Font = Theme.Small,
-            Padding = new Padding(17, 0, 0, 0),
-            LinkColor = Theme.Accent,
-            ActiveLinkColor = Theme.AccentDark,
-            LinkBehavior = LinkBehavior.HoverUnderline,
-            BackColor = Theme.Sidebar
-        };
-    }
-
     void SelectPage(Control page)
     {
+        // Без мигания при смене страницы
+        content.SuspendLayout();
         foreach (var (button, p) in nav)
         {
             button.Selected = p == page;
             p.Visible = p == page;
         }
-        statusLabel.Text = "";
+        content.ResumeLayout();
+        statusBar.Text = "";
 
         if (page == searchPanel)
             searchPanel.Activate();
@@ -243,8 +265,8 @@ class MainForm : RoundForm
     protected override void OnSizeChanged(EventArgs e)
     {
         base.OnSizeChanged(e);
-        // Развёрнуто — без полей
-        Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(4);
+        // Развёрнуто — без рамки
+        Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(1);
         // Кнопки окна в правом углу
         if (caption != null)
             caption.Location = new Point(ClientSize.Width - Padding.Right - caption.Width, Padding.Top);
@@ -273,7 +295,7 @@ class MainForm : RoundForm
         string last = Db.GetSetting("last_scan");
         string date = last == null ? "" : ShellUtil.FormatDate(DateTime.Parse(last));
         string when = date == "" ? "" : "\r\nОбновлён " + char.ToLower(date[0]) + date[1..];
-        indexLabel.Text = $"{count:N0} файлов в индексе{when}";
+        indexLabel.Text = $"{count:N0} файлов{when}";
     }
 
     // Windows потеряла часть событий
@@ -282,7 +304,7 @@ class MainForm : RoundForm
         if (DateTime.Now - lastOverflow < TimeSpan.FromMinutes(10))
             return;
         lastOverflow = DateTime.Now;
-        statusLabel.Text = "Изменений было слишком много, Windows сообщила не обо всех. Обновляю индекс.";
+        statusBar.Text = "Изменений было слишком много, Windows сообщила не обо всех. Обновляю индекс.";
         indexer.StartFullScan();
     }
 
@@ -323,8 +345,74 @@ class MainForm : RoundForm
         Inbox.Restart();
         ContentIndex.Start(indexer);
         searchPanel.UpdateDrives();
+        UpdateInboxBadge();
         if (searchPanel.Visible)
             searchPanel.Activate();
+        updateTimer.Start();
+        CheckUpdate(false);
+    }
+
+    // Сами — тихо, по кнопке — с ответом
+    async void CheckUpdate(bool manual)
+    {
+#if DEBUG
+        if (!manual)
+            return;
+#endif
+        if (!manual && !Updater.Due())
+            return;
+        try
+        {
+            var found = await Updater.CheckAsync();
+            if (found != null)
+                ShowUpdate(found);
+            if (manual && found == null)
+                Dialog.Info(this, "Обновления", $"Установлена последняя версия Finza {Updater.CurrentText}.");
+            else if (manual)
+                InstallUpdate();
+        }
+        catch (Exception ex)
+        {
+            if (manual)
+                Dialog.Info(this, "Обновления", "Не удалось проверить обновления. " + ex.Message);
+        }
+    }
+
+    void ShowUpdate(Updater.Release found)
+    {
+        update = found;
+        updateButton.Text = $"Обновить до {found.Version.ToString(3)}…";
+        if (!updateRow.Visible)
+        {
+            updateRow.Visible = true;
+            bottom.Height += updateRow.Height;
+        }
+    }
+
+    async void InstallUpdate()
+    {
+        if (update == null || updateButton.Busy)
+            return;
+        string notes = update.Notes.Trim();
+        if (notes.Length > 600)
+            notes = notes[..600] + "…";
+        string text = $"Доступна версия {update.Version.ToString(3)}, установлена {Updater.CurrentText}. Finza закроется, установит обновление и откроется снова.";
+        if (notes.Length > 0)
+            text += "\r\n\r\n" + notes;
+        if (!Dialog.Confirm(this, "Обновление Finza", text, "Обновить"))
+            return;
+        updateButton.Busy = true;
+        try
+        {
+            string msi = await Updater.DownloadAsync(update);
+            Updater.StartInstall(msi);
+            ExitApp();
+        }
+        catch (Exception ex)
+        {
+            updateButton.Busy = false;
+            Dialog.Info(this, "Обновление Finza", "Не удалось скачать обновление. " + ex.Message);
+        }
     }
 
     void EditRoots()
@@ -335,8 +423,9 @@ class MainForm : RoundForm
         Indexer.SetRoots(dialog.Roots);
         indexer.StartWatching();
         searchPanel.UpdateDrives();
-        if (MessageBox.Show(this, "Перестроить индекс сейчас?", "Finza",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+        if (settingsPanel.Visible)
+            settingsPanel.Activate();
+        if (Dialog.Confirm(this, "Диски для поиска", "Перестроить индекс сейчас?", "Перестроить"))
             indexer.StartFullScan();
     }
 
@@ -374,5 +463,29 @@ class MainForm : RoundForm
         }
         tray.Visible = false;
         base.OnFormClosing(e);
+    }
+}
+
+// Строка состояния под страницей
+class StatusBar : Control
+{
+    public StatusBar()
+    {
+        Dock = DockStyle.Bottom;
+        Height = Theme.S(30);
+        BackColor = Theme.Background;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+    }
+
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        using (var pen = new Pen(Theme.Separator))
+            g.DrawLine(pen, 0, 0, Width, 0);
+        TextRenderer.DrawText(g, Text, Theme.Small, new Rectangle(Theme.PagePadding, 1, Width - 2 * Theme.PagePadding, Height - 1), Theme.Muted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
     }
 }

@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 
 namespace Finza;
@@ -7,8 +7,8 @@ namespace Finza;
 class RoundForm : Form
 {
     public bool Resizable = true;
-    const int Edge = 6;          // зона растягивания
-    const int Radius = 10;
+    static readonly int Edge = Theme.S(6);   // зона растягивания
+    const int Radius = 8;
 
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
@@ -214,20 +214,21 @@ class RoundForm : Form
         };
     }
 
-    // Шапка диалога: кнопки и заголовок
+    // Шапка диалога: заголовок слева, крестик справа
     protected Panel AddTitleBar(string title)
     {
-        var bar = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = BackColor };
-        // Только «закрыть», справа сверху
-        var close = new CaptionButtons(this, false) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        var bar = new Panel { Dock = DockStyle.Top, Height = Theme.S(48), BackColor = BackColor };
+        var close = new CaptionButtons(this, false);
         bar.Resize += (s, e) => close.Location = new Point(bar.Width - close.Width, 0);
         var label = new Label
         {
             Text = title,
-            Font = Theme.Headline,
+            Font = Theme.Bold,
             ForeColor = Theme.Text,
             Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleCenter,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(Theme.S(20), 0, 0, 0),
+            AutoEllipsis = true,
             BackColor = BackColor
         };
         bar.Controls.Add(close);
@@ -248,15 +249,13 @@ class RoundForm : Form
 // Кнопки окна справа, как в Windows 11
 class CaptionButtons : Control
 {
-    public const int ButtonWidth = 46;
-    public const int ButtonHeight = 32;
+    public static readonly int ButtonWidth = Theme.S(46);
+    public static readonly int ButtonHeight = Theme.S(32);
 
     readonly RoundForm form;
     readonly bool full;
     int hover = -1;
     int pressed = -1;
-
-    static readonly Color CloseRed = Color.FromArgb(232, 17, 35);
 
     public CaptionButtons(RoundForm form, bool full)
     {
@@ -272,10 +271,9 @@ class CaptionButtons : Control
     // Порядок: свернуть, развернуть, закрыть
     int IndexAt(int x)
     {
-        int i = x / ButtonWidth;
         if (!full)
             return 2;
-        return Math.Clamp(i, 0, 2);
+        return Math.Clamp(x / ButtonWidth, 0, 2);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -308,7 +306,8 @@ class CaptionButtons : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Parent?.BackColor ?? Theme.Background);
+        // Цвет родителя, если свой не задан
+        g.Clear(BackColor);
         bool active = Form.ActiveForm == form;
         int count = full ? 3 : 1;
         for (int n = 0; n < count; n++)
@@ -319,40 +318,40 @@ class CaptionButtons : Control
             Color fore = active || hover == i ? Theme.Text : Theme.Muted;
             if (hover == i || pressed == i)
             {
+                // Плоская подсветка на всю кнопку
                 Color back = isClose
-                    ? (pressed == i ? Color.FromArgb(241, 112, 122) : CloseRed)
-                    : (pressed == i ? Theme.Pressed : Theme.Fill);
-                // Мягкий фон со скруглением
-                g.SmoothingMode = SmoothingMode.AntiAlias;
+                    ? (pressed == i ? Color.FromArgb(241, 112, 122) : Color.FromArgb(196, 43, 28))
+                    : (pressed == i ? Theme.Pressed : Theme.Selection);
                 using var brush = new SolidBrush(back);
-                using var path = Theme.RoundRect(new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), 6);
-                g.FillPath(brush, path);
+                g.FillRectangle(brush, r);
                 if (isClose)
                     fore = Color.White;
             }
 
             // Значок 10×10 по центру
+            int k = Theme.S(5);
             g.SmoothingMode = isClose ? SmoothingMode.AntiAlias : SmoothingMode.None;
-            using var pen = new Pen(fore, 1f);
+            using var pen = new Pen(fore, Math.Max(1f, (float)Math.Floor(Theme.Scale)));
             int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
             if (i == 0)
-                g.DrawLine(pen, cx - 5, cy, cx + 5, cy);
+                g.DrawLine(pen, cx - k, cy, cx + k, cy);
             else if (i == 1)
             {
                 if (form.WindowState == FormWindowState.Maximized)
                 {
                     // Два окна: восстановить
-                    g.DrawRectangle(pen, cx - 5, cy - 3, 8, 8);
-                    g.DrawLine(pen, cx - 3, cy - 5, cx + 5, cy - 5);
-                    g.DrawLine(pen, cx + 5, cy - 5, cx + 5, cy + 3);
+                    int d = Theme.S(2);
+                    g.DrawRectangle(pen, cx - k, cy - k + d, 2 * k - d, 2 * k - d);
+                    g.DrawLine(pen, cx - k + d, cy - k, cx + k, cy - k);
+                    g.DrawLine(pen, cx + k, cy - k, cx + k, cy + k - d);
                 }
                 else
-                    g.DrawRectangle(pen, cx - 5, cy - 5, 10, 10);
+                    g.DrawRectangle(pen, cx - k, cy - k, 2 * k, 2 * k);
             }
             else
             {
-                g.DrawLine(pen, cx - 5, cy - 5, cx + 5, cy + 5);
-                g.DrawLine(pen, cx - 5, cy + 5, cx + 5, cy - 5);
+                g.DrawLine(pen, cx - k, cy - k, cx + k, cy + k);
+                g.DrawLine(pen, cx - k, cy + k, cx + k, cy - k);
             }
         }
     }
@@ -361,13 +360,15 @@ class CaptionButtons : Control
 // Логотип Finza
 static class Logo
 {
-    // Плитка с лупой
+    // Ровная синяя плитка с лупой
+    public static readonly Color Blue = Color.FromArgb(0, 95, 184);
+
     public static void Draw(Graphics g, Rectangle r)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        using (var path = Theme.RoundRect(r, (int)(r.Width * 0.235)))
-        using (var brush = new LinearGradientBrush(r, Color.FromArgb(64, 156, 255), Color.FromArgb(88, 86, 214), 60f))
+        using (var path = Theme.RoundRect(r, Math.Max(2, (int)(r.Width * 0.22))))
+        using (var brush = new SolidBrush(Blue))
             g.FillPath(brush, path);
 
         float s = r.Width / 100f;
@@ -451,12 +452,13 @@ class PreviewSplitter : Control
         this.target = target;
         this.setting = setting;
         Dock = DockStyle.Right;
-        Width = 12;
+        Width = Theme.S(17);
         Cursor = Cursors.SizeWE;
         DoubleBuffered = true;
         BackColor = Theme.Background;
+        target.Width = Theme.S(340);
         if (int.TryParse(Db.GetSetting(setting), out int saved))
-            target.Width = saved;
+            target.Width = Math.Max(Theme.S(240), saved);
     }
 
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -477,8 +479,8 @@ class PreviewSplitter : Control
         base.OnMouseMove(e);
         if (!dragging || Parent == null)
             return;
-        int max = Math.Max(260, Parent.ClientSize.Width - 360);
-        int width = Math.Clamp(startWidth - (Cursor.Position.X - startX), 240, max);
+        int max = Math.Max(Theme.S(260), Parent.ClientSize.Width - Theme.S(360));
+        int width = Math.Clamp(startWidth - (Cursor.Position.X - startX), Theme.S(240), max);
         if (width == target.Width)
             return;
         target.Width = width;
@@ -512,15 +514,101 @@ class PreviewSplitter : Control
         Db.SetSetting(setting, target.Width.ToString());
     }
 
+    // Линия между списком и панелью
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(BackColor);
+        using (var pen = new Pen(Theme.Separator))
+            e.Graphics.DrawLine(pen, Width / 2, 0, Width / 2, Height);
         if (!hover && !dragging)
             return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new Rectangle(Width / 2 - 2, Height / 2 - 22, 4, 44);
-        using var path = Theme.RoundRect(r, 2);
+        var r = new Rectangle(Width / 2 - Theme.S(2), Height / 2 - Theme.S(20), Theme.S(4), Theme.S(40));
+        using var path = Theme.RoundRect(r, Theme.S(2));
         using var brush = new SolidBrush(dragging ? Theme.Accent : Theme.Handle);
         e.Graphics.FillPath(brush, path);
+    }
+}
+
+// Диалог подтверждения в стиле приложения
+class MessageForm : RoundForm
+{
+    MessageForm(string title, string text, string ok, string cancel, bool danger)
+    {
+        Text = title;
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        MinimizeBox = MaximizeBox = false;
+        Resizable = false;
+        Padding = new Padding(1);
+
+        int width = Theme.S(460);
+        int textWidth = width - Theme.S(48);
+        var size = TextRenderer.MeasureText(text, Theme.Base, new Size(textWidth, 0), TextFormatFlags.WordBreak);
+        var message = new Label
+        {
+            Text = text,
+            Font = Theme.Base,
+            ForeColor = Theme.SecondaryText,
+            Dock = DockStyle.Fill,
+            Padding = new Padding(Theme.S(24), 0, Theme.S(24), 0),
+            BackColor = Theme.Background
+        };
+        var heading = new Label
+        {
+            Text = title,
+            Font = Theme.Headline,
+            ForeColor = Theme.Text,
+            Dock = DockStyle.Top,
+            Height = Theme.S(56),
+            Padding = new Padding(Theme.S(24), 0, Theme.S(48), Theme.S(4)),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            BackColor = Theme.Background
+        };
+        var close = new CaptionButtons(this, false);
+        close.Location = new Point(width - close.Width - 1, 1);
+
+        var footer = new DialogFooter();
+        var okButton = new PillButton(ok, danger ? ButtonKind.Danger : ButtonKind.Primary) { DialogResult = DialogResult.OK };
+        // Отмена справа, основная левее
+        if (cancel != null)
+        {
+            var cancelButton = new PillButton(cancel, ButtonKind.Tinted) { DialogResult = DialogResult.Cancel };
+            footer.AddRight(cancelButton);
+            CancelButton = cancelButton;
+        }
+        footer.AddRight(okButton);
+        AcceptButton = okButton;
+        if (cancel == null)
+            CancelButton = okButton;
+
+        Controls.Add(message);
+        Controls.Add(heading);
+        Controls.Add(footer);
+        Controls.Add(close);
+        close.BringToFront();
+        MakeDraggable(heading);
+        ClientSize = new Size(width, heading.Height + size.Height + Theme.S(28) + footer.Height);
+    }
+
+    public static DialogResult Show(IWin32Window owner, string title, string text, string ok, string cancel, bool danger)
+    {
+        using var form = new MessageForm(title, text, ok, cancel, danger);
+        return form.ShowDialog(owner);
+    }
+}
+
+// Короткие вызовы диалогов
+static class Dialog
+{
+    public static bool Confirm(IWin32Window owner, string title, string text, string ok = "Да", bool danger = false)
+    {
+        return MessageForm.Show(owner, title, text, ok, "Отмена", danger) == DialogResult.OK;
+    }
+
+    public static void Info(IWin32Window owner, string title, string text)
+    {
+        MessageForm.Show(owner, title, text, "ОК", null, false);
     }
 }
