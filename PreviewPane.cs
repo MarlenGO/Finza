@@ -19,7 +19,7 @@ class PreviewPane : RoundPanel
     readonly Label nameLabel = new Label { Dock = DockStyle.Top, Height = 28, Font = Theme.Headline, ForeColor = Theme.Text, AutoEllipsis = true, BackColor = Theme.Surface };
     readonly Label infoLabel = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted, AutoEllipsis = true, BackColor = Theme.Surface };
     readonly Panel view = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
-    readonly Panel host = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+    readonly Panel host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
     readonly ImageView picture = new ImageView { Dock = DockStyle.Fill };
     readonly TextBox text = new TextBox
     {
@@ -30,10 +30,13 @@ class PreviewPane : RoundPanel
         ScrollBars = ScrollBars.Vertical,
         Font = Theme.Mono,
         BackColor = Theme.FieldOnCard,
+        ForeColor = Theme.Text,
         WordWrap = true
     };
+    readonly RoundPanel textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.FieldOnCard,
+        ForeColor = Theme.Text, Radius = 10, Padding = new Padding(12, 10, 2, 10) };
     readonly Label message = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = Theme.Base, BackColor = Theme.Surface };
-    readonly FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, BackColor = Theme.Surface, Padding = new Padding(0, 10, 0, 0), WrapContents = false };
+    readonly FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, BackColor = Theme.Surface, Padding = new Padding(0, 14, 0, 0), WrapContents = false };
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 180 };
 
     ShellPreview.IPreviewHandler handler;
@@ -49,7 +52,8 @@ class PreviewPane : RoundPanel
 
         view.Controls.Add(host);
         view.Controls.Add(picture);
-        view.Controls.Add(text);
+        textCard.Controls.Add(new ScrollHost(text));
+        view.Controls.Add(textCard);
         view.Controls.Add(message);
         var gap = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Theme.Surface };
 
@@ -125,16 +129,16 @@ class PreviewPane : RoundPanel
             var info = new DirectoryInfo(path);
             int count = 0;
             try { count = info.EnumerateFileSystemInfos().Count(); } catch { }
-            infoLabel.Text = $"Папка · объектов: {count}\r\nИзменена {ShellUtil.FormatDate(info.LastWriteTime)}";
+            infoLabel.Text = $"Папка, {count} объектов\r\nИзменена {ShellUtil.FormatDate(info.LastWriteTime)}";
         }
         else
         {
             var info = new FileInfo(path);
-            infoLabel.Text = $"{ShellIcons.GetTypeName(info.Name, false)} · {ShellUtil.FormatSize(info.Length)}\r\nИзменён {ShellUtil.FormatDate(info.LastWriteTime)}";
+            infoLabel.Text = $"{ShellIcons.GetTypeName(info.Name, false)}, {ShellUtil.FormatSize(info.Length)}\r\nИзменён {ShellUtil.FormatDate(info.LastWriteTime)}";
         }
 
         string ext = Path.GetExtension(path).ToLowerInvariant();
-        ShowMessage("Загружаю...");
+        ShowMessage("");
 
         // Картинки — сами, в хорошем качестве
         if (!isDir && ImageExts.Contains(ext))
@@ -162,7 +166,7 @@ class PreviewPane : RoundPanel
             if (content != null)
             {
                 text.Text = content;
-                Show(text);
+                Show(textCard);
                 return;
             }
         }
@@ -186,7 +190,7 @@ class PreviewPane : RoundPanel
             if (!string.IsNullOrWhiteSpace(content))
             {
                 text.Text = content;
-                Show(text);
+                Show(textCard);
                 return;
             }
         }
@@ -237,13 +241,26 @@ class PreviewPane : RoundPanel
     }
 
     // Большие фото уменьшаем — экономим память
-    static Image LoadImage(string path)
+    public static Image LoadImage(string path, int max = 1400)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var source = Image.FromStream(stream);
-            float scale = Math.Min(1f, 1400f / Math.Max(source.Width, source.Height));
+            // Поворот по EXIF
+            if (source.PropertyIdList.Contains(0x0112))
+            {
+                int orientation = source.GetPropertyItem(0x0112).Value[0];
+                var flip = orientation switch
+                {
+                    3 => RotateFlipType.Rotate180FlipNone,
+                    6 => RotateFlipType.Rotate90FlipNone,
+                    8 => RotateFlipType.Rotate270FlipNone,
+                    _ => RotateFlipType.RotateNoneFlipNone
+                };
+                source.RotateFlip(flip);
+            }
+            float scale = Math.Min(1f, (float)max / Math.Max(source.Width, source.Height));
             var result = new Bitmap(Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale)));
             using var g = Graphics.FromImage(result);
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;

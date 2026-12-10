@@ -13,14 +13,11 @@ class CleanupPanel : UserControl
 
     readonly Segmented folderSwitch = new Segmented("Загрузки", "Рабочий стол", "Другая папка…");
     readonly Segmented oldSwitch = new Segmented("30 дней", "90 дней", "Год", "Нет");
-    readonly ActionCard smartCard = new ActionCard(Theme.GlyphSmart, "Разложить по смыслу",
-        "Работа, торренты, Telegram — по папкам", Theme.Purple);
-    readonly ActionCard dupCard = new ActionCard(Theme.GlyphCopy, "Найти дубликаты",
-        "Одинаковые файлы — вы выберете, что удалить", Theme.Orange);
-    readonly ActionCard rulesCard = new ActionCard(Theme.GlyphRules, "Свои категории",
-        "«Работа», «Мамины»… и помощь Gemini", Theme.Indigo);
+    readonly ActionCard smartCard = new ActionCard(Theme.GlyphSmart, "Разложить по папкам", "", Theme.Purple);
+    readonly ActionCard dupCard = new ActionCard(Theme.GlyphCopy, "Найти дубликаты", "", Theme.Orange);
+    readonly ActionCard rulesCard = new ActionCard(Theme.GlyphRules, "Свои категории", "", Theme.Indigo);
 
-    readonly Panel modeBar = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Background, Visible = false };
+    readonly Panel modeBar = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background, Visible = false };
     readonly Label modeTitle = Theme.MakeLabel("", Theme.Headline);
     readonly PillButton applyButton = new PillButton("Разложить отмеченные", ButtonKind.Primary);
     readonly PillButton deleteButton = new PillButton("Удалить отмеченные", ButtonKind.Danger);
@@ -54,28 +51,35 @@ class CleanupPanel : UserControl
         var header = Theme.MakeHeader("Уборка");
 
         // Папка и подсветка старых
-        var folderRow = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background };
-        var folderFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background, WrapContents = false };
-        folderFlow.Controls.Add(folderSwitch);
-        var oldFlow = new FlowLayoutPanel { Dock = DockStyle.Right, Width = oldSwitch.Width + 95, BackColor = Theme.Background, WrapContents = false };
-        var oldLabel = Theme.MakeLabel("Старые:", Theme.Base, Theme.Muted);
-        oldLabel.Margin = new Padding(0, 7, 8, 0);
-        oldFlow.Controls.Add(oldLabel);
-        oldFlow.Controls.Add(oldSwitch);
-        oldSwitch.Margin = new Padding(0);
-        folderRow.Controls.Add(folderFlow);
-        folderRow.Controls.Add(oldFlow);
+        var folderRow = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight, BackColor = Theme.Background };
+        folderSwitch.Dock = DockStyle.Left;
+        oldSwitch.Dock = DockStyle.Right;
+        var oldLabel = new Label
+        {
+            Text = "Не трогали",
+            Font = Theme.Base,
+            ForeColor = Theme.Muted,
+            Dock = DockStyle.Right,
+            TextAlign = ContentAlignment.MiddleRight,
+            Width = TextRenderer.MeasureText("Не трогали", Theme.Base).Width + Theme.Gap
+        };
+        folderRow.Controls.Add(folderSwitch);
+        folderRow.Controls.Add(oldLabel);
+        folderRow.Controls.Add(oldSwitch);
 
         // Действия
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 114, BackColor = Theme.Background, WrapContents = false };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 60 + Theme.RowGap, Padding = new Padding(0, Theme.RowGap, 0, 0), BackColor = Theme.Background, WrapContents = false };
         actions.Controls.Add(smartCard);
         actions.Controls.Add(dupCard);
         actions.Controls.Add(rulesCard);
         Theme.StretchCards(actions, 3);
 
         // Полоса режима: план или дубликаты
-        var modeFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background, WrapContents = false, Padding = new Padding(0, 4, 0, 0) };
-        modeTitle.Margin = new Padding(0, 7, 16, 0);
+        var modeFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Background, WrapContents = false };
+        modeTitle.AutoSize = false;
+        modeTitle.Height = Theme.ControlHeight;
+        modeTitle.TextAlign = ContentAlignment.MiddleLeft;
+        modeTitle.Margin = new Padding(0, 0, 16, 0);
         modeFlow.Controls.Add(modeTitle);
         modeFlow.Controls.Add(applyButton);
         modeFlow.Controls.Add(deleteButton);
@@ -85,7 +89,8 @@ class CleanupPanel : UserControl
         Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
         var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(list);
+        card.Controls.Add(new ScrollHost(list));
+        var spacer = new Panel { Dock = DockStyle.Top, Height = Theme.RowGap, BackColor = Theme.Background };
         var gap = new PreviewSplitter(preview, "preview_width");
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background };
         body.Controls.Add(card);
@@ -93,6 +98,7 @@ class CleanupPanel : UserControl
         body.Controls.Add(preview);
 
         Controls.Add(body);
+        Controls.Add(spacer);
         Controls.Add(modeBar);
         Controls.Add(actions);
         Controls.Add(folderRow);
@@ -262,9 +268,9 @@ class CleanupPanel : UserControl
             list.Items.Add(item);
         }
         list.EndUpdate();
-        string old = Days > 0 ? $", давно не трогали: {oldCount} (подсвечены)" : "";
+        string old = Days > 0 ? $", давно не трогали: {oldCount}" : "";
         Theme.FitColumns(list);
-        StatusChanged?.Invoke($"{folder} · объектов: {list.Items.Count}{old}");
+        StatusChanged?.Invoke($"{folder}    объектов: {list.Items.Count}{old}");
     }
 
     void EditRules()
@@ -296,7 +302,7 @@ class CleanupPanel : UserControl
         smartCard.Enabled = true;
         if (result.Count == 0)
         {
-            StatusChanged?.Invoke("Раскладывать нечего — в папке нет файлов.");
+            StatusChanged?.Invoke("В папке нет файлов");
             return;
         }
         plans = result;
@@ -326,7 +332,7 @@ class CleanupPanel : UserControl
         var order = SmartSort.LoadRules().Select(r => r.Name).Append(SmartSort.Other).ToList();
         foreach (var group in plans.GroupBy(p => p.Category).OrderBy(g => order.IndexOf(g.Key) < 0 ? 999 : order.IndexOf(g.Key)))
         {
-            var lvGroup = new ListViewGroup($"{group.Key} — {group.Count()}");
+            var lvGroup = new ListViewGroup($"{group.Key}   {group.Count()}");
             list.Groups.Add(lvGroup);
             foreach (var plan in group.OrderBy(p => Path.GetFileName(p.Path)))
             {
@@ -343,7 +349,7 @@ class CleanupPanel : UserControl
         }
         list.EndUpdate();
         Theme.FitColumns(list);
-        StatusChanged?.Invoke($"Отмечено {count}. Снимите галочки с того, что трогать не нужно. Правый клик — положить в другую папку.");
+        StatusChanged?.Invoke($"Отмечено: {count}");
     }
 
     void ApplyPlan()
@@ -416,7 +422,7 @@ class CleanupPanel : UserControl
             foreach (var file in sameSize)
             {
                 done++;
-                progress.Report($"Сравниваю файлы: {done} из {total} — {file.Name}");
+                progress.Report($"Сравниваю файлы: {done} из {total}");
                 try
                 {
                     using var stream = file.OpenRead();

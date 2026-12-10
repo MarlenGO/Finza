@@ -97,48 +97,62 @@ static class SmartSort
         }
     }
 
+    public static bool ShouldSkip(FileInfo info)
+    {
+        return (info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Skip.Contains(info.Extension.ToLowerInvariant());
+    }
+
     public static List<SortPlan> MakePlan(string folder, List<SortRule> rules)
     {
         var plans = new List<SortPlan>();
         foreach (var info in new DirectoryInfo(folder).EnumerateFiles())
         {
-            if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0)
-                continue;
-            string ext = info.Extension.ToLowerInvariant();
-            if (Skip.Contains(ext))
-                continue;
-
-            var (host, urls) = SourceOf(info.FullName);
-            string name = info.Name.ToLowerInvariant();
-            var plan = new SortPlan { Path = info.FullName, Category = Other, Reason = "не подошло ни одно правило", Source = host };
-
-            foreach (var rule in rules)
-            {
-                string reason = null;
-                foreach (string word in rule.Words)
-                {
-                    if (word.StartsWith('.'))
-                    {
-                        if (ext == word)
-                            reason = "тип " + word;
-                    }
-                    else if (name.Contains(word))
-                        reason = $"в имени «{word}»";
-                    else if (urls.Contains(word))
-                        reason = "скачан с " + host;
-                    if (reason != null)
-                        break;
-                }
-                if (reason != null)
-                {
-                    plan.Category = rule.Name;
-                    plan.Reason = reason;
-                    break;
-                }
-            }
-            plans.Add(plan);
+            if (!ShouldSkip(info))
+                plans.Add(Classify(info.FullName, rules));
         }
         return plans;
+    }
+
+    // Категория одного файла по правилам
+    public static SortPlan Classify(string path, List<SortRule> rules)
+    {
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        var (host, urls) = SourceOf(path);
+        string name = Path.GetFileName(path).ToLowerInvariant();
+        var plan = new SortPlan { Path = path, Category = Other, Reason = "не подошло ни одно правило", Source = host };
+
+        foreach (var rule in rules)
+        {
+            string reason = null;
+            foreach (string word in rule.Words)
+            {
+                if (word.StartsWith('.'))
+                {
+                    if (ext == word)
+                        reason = "тип " + word;
+                }
+                else if (name.Contains(word))
+                    reason = $"в имени «{word}»";
+                else if (urls.Contains(word))
+                    reason = "скачан с " + host;
+                if (reason != null)
+                    break;
+            }
+            if (reason != null)
+            {
+                plan.Category = rule.Name;
+                plan.Reason = reason;
+                return plan;
+            }
+        }
+
+        // Своё правило не нашлось
+        if (name.StartsWith("~$") || ext is ".tmp" or ".bak" or ".old")
+        {
+            plan.Category = "Временные";
+            plan.Reason = "временный файл";
+        }
+        return plan;
     }
 
     public static bool GeminiEnabled => Db.GetSetting("gemini_on") == "1" && GeminiKey().Length > 0;

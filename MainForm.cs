@@ -1,4 +1,4 @@
-﻿namespace Finza;
+namespace Finza;
 
 class MainForm : RoundForm
 {
@@ -12,9 +12,14 @@ class MainForm : RoundForm
     readonly CleanupPanel cleanupPanel = new CleanupPanel { Dock = DockStyle.Fill };
     readonly JournalPanel journalPanel = new JournalPanel { Dock = DockStyle.Fill };
     readonly NotesPanel notesPanel = new NotesPanel { Dock = DockStyle.Fill };
+    readonly ActivityPanel activityPanel = new ActivityPanel { Dock = DockStyle.Fill };
+    readonly SpacePanel spacePanel = new SpacePanel { Dock = DockStyle.Fill };
+    readonly InboxPanel inboxPanel = new InboxPanel { Dock = DockStyle.Fill };
+    readonly SettingsPanel settingsPanel = new SettingsPanel { Dock = DockStyle.Fill };
+    DateTime lastOverflow;
 
     readonly List<(NavButton Button, Control Page)> nav = new();
-    readonly Label indexLabel = new Label { Dock = DockStyle.Top, Height = 40, Font = Theme.Small, ForeColor = Theme.Muted, Padding = new Padding(18, 0, 10, 0) };
+    readonly Label indexLabel = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted, Padding = new Padding(17, 0, 10, 4) };
     readonly ProgressBar progressBar = new ProgressBar { Dock = DockStyle.Top, Height = 4, Style = ProgressBarStyle.Marquee, Visible = false };
     readonly NotifyIcon tray = new NotifyIcon();
     readonly QuickSearchForm quick = new QuickSearchForm();
@@ -24,15 +29,17 @@ class MainForm : RoundForm
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+    CaptionButtons caption;
     bool exiting;
     bool trayHintShown;
 
     public MainForm()
     {
+        caption = new CaptionButtons(this, true);
         Text = "Finza";
         Icon = Logo.MakeIcon(64);
         Size = new Size(1180, 740);
-        MinimumSize = new Size(900, 560);
+        MinimumSize = new Size(900, 640);
         StartPosition = FormStartPosition.CenterScreen;
         Font = Theme.Base;
         BackColor = Theme.Background;
@@ -41,15 +48,13 @@ class MainForm : RoundForm
 
         // Боковое меню
         var sidebar = new Panel { Dock = DockStyle.Left, Width = 230, BackColor = Theme.Sidebar };
-        // Кнопки окна и логотип
-        var logo = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = Theme.Sidebar };
-        var lights = new TrafficLights(this, true) { Location = new Point(18, 16) };
-        logo.Controls.Add(lights);
+        // Логотип на уровне заголовка
+        var logo = new Panel { Dock = DockStyle.Top, Height = 82, BackColor = Theme.Sidebar };
         var logoFont = new Font(Theme.Title.FontFamily, 17f, FontStyle.Bold);
         logo.Paint += (s, e) =>
         {
-            Logo.Draw(e.Graphics, new Rectangle(18, 50, 36, 36));
-            TextRenderer.DrawText(e.Graphics, "Finza", logoFont, new Rectangle(64, 50, 150, 36), Theme.Text,
+            Logo.Draw(e.Graphics, new Rectangle(18, 24, 36, 36));
+            TextRenderer.DrawText(e.Graphics, "Finza", logoFont, new Rectangle(64, 24, 150, 36), Theme.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         };
         MakeDraggable(logo);
@@ -59,17 +64,21 @@ class MainForm : RoundForm
 
         var navHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar };
         AddNav(Theme.GlyphSearch, "Поиск", searchPanel, Theme.Accent);
+        AddNav(Theme.GlyphActivity, "Активность", activityPanel, Theme.Orange);
+        AddNav(Theme.GlyphInbox, "Входящие", inboxPanel, Theme.Indigo);
         AddNav(Theme.GlyphPhoto, "Фото", photosPanel, Theme.Pink);
         AddNav(Theme.GlyphBroom, "Уборка", cleanupPanel, Theme.Purple);
+        AddNav(Theme.GlyphDrive, "Пространство", spacePanel, Theme.Teal);
         AddNav(Theme.GlyphHistory, "Журнал уборки", journalPanel, Theme.Gray);
         AddNav(Theme.GlyphVault, "Хранилище", notesPanel, Theme.Green);
+        AddNav(Theme.GlyphSettings, "Настройки", settingsPanel, Theme.Gray);
         // Dock=Top кладёт последний сверху
         for (int i = nav.Count - 1; i >= 0; i--)
             navHost.Controls.Add(nav[i].Button);
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 130, BackColor = Theme.Sidebar, Padding = new Padding(0, 0, 0, 12) };
         var rescanLink = MakeSideLink("Обновить индекс");
-        var rootsLink = MakeSideLink("Какие диски искать...");
+        var rootsLink = MakeSideLink("Диски для поиска");
         bottom.Controls.Add(rootsLink);
         bottom.Controls.Add(rescanLink);
         bottom.Controls.Add(progressBar);
@@ -80,7 +89,7 @@ class MainForm : RoundForm
         sidebar.Controls.Add(logo);
         sidebar.Controls.Add(divider);
 
-        foreach (Control page in new Control[] { searchPanel, photosPanel, cleanupPanel, journalPanel, notesPanel })
+        foreach (Control page in new Control[] { searchPanel, activityPanel, inboxPanel, photosPanel, cleanupPanel, spacePanel, journalPanel, notesPanel, settingsPanel })
         {
             page.Visible = false;
             content.Controls.Add(page);
@@ -89,6 +98,8 @@ class MainForm : RoundForm
 
         Controls.Add(content);
         Controls.Add(sidebar);
+        Controls.Add(caption);
+        caption.BringToFront();
 
         // Трей
         tray.Icon = Icon;
@@ -108,19 +119,26 @@ class MainForm : RoundForm
         photosPanel.StatusChanged += text => statusLabel.Text = text;
         cleanupPanel.StatusChanged += text => statusLabel.Text = text;
         notesPanel.StatusChanged += text => statusLabel.Text = text;
+        activityPanel.StatusChanged += text => statusLabel.Text = text;
+        inboxPanel.StatusChanged += text => { if (inboxPanel.Visible) statusLabel.Text = text; };
+        Inbox.Changed += () => BeginInvoke(UpdateInboxBadge);
+        settingsPanel.StatusChanged += text => statusLabel.Text = text;
+        settingsPanel.RestartRequested += RestartApp;
+        indexer.Overflow += () => BeginInvoke(OnOverflow);
+        spacePanel.StatusChanged += text => { if (spacePanel.Visible) statusLabel.Text = text; };
         rescanLink.Click += (s, e) => indexer.StartFullScan();
         rootsLink.Click += (s, e) => EditRoots();
 
         indexer.Progress += (count, dir) => BeginInvoke(() =>
         {
             if (indexer.IsScanning)
-                indexLabel.Text = $"Индексирую: {count:N0} файлов...";
+                indexLabel.Text = $"Индексирую\r\n{count:N0} файлов";
         });
         indexer.ScanStarted += () => BeginInvoke(() =>
         {
             progressBar.Visible = true;
             rescanLink.Enabled = false;
-            indexLabel.Text = "Индексирую диски...";
+            indexLabel.Text = "Индексирую диски";
         });
         indexer.ScanFinished += () => BeginInvoke(() =>
         {
@@ -139,6 +157,10 @@ class MainForm : RoundForm
             "cleanup" => cleanupPanel,
             "journal" => journalPanel,
             "vault" => notesPanel,
+            "activity" => activityPanel,
+            "space" => spacePanel,
+            "inbox" => inboxPanel,
+            "settings" => settingsPanel,
             _ => searchPanel
         });
     }
@@ -158,7 +180,7 @@ class MainForm : RoundForm
             Dock = DockStyle.Top,
             Height = 26,
             Font = Theme.Small,
-            Padding = new Padding(18, 0, 0, 0),
+            Padding = new Padding(17, 0, 0, 0),
             LinkColor = Theme.Accent,
             ActiveLinkColor = Theme.AccentDark,
             LinkBehavior = LinkBehavior.HoverUnderline,
@@ -185,6 +207,14 @@ class MainForm : RoundForm
             journalPanel.Reload();
         else if (page == notesPanel)
             notesPanel.Reload();
+        else if (page == activityPanel)
+            activityPanel.Activate();
+        else if (page == spacePanel)
+            spacePanel.Activate();
+        else if (page == inboxPanel)
+            inboxPanel.Activate();
+        else if (page == settingsPanel)
+            settingsPanel.Activate();
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -215,6 +245,9 @@ class MainForm : RoundForm
         base.OnSizeChanged(e);
         // Развёрнуто — без полей
         Padding = WindowState == FormWindowState.Maximized ? Padding.Empty : new Padding(4);
+        // Кнопки окна в правом углу
+        if (caption != null)
+            caption.Location = new Point(ClientSize.Width - Padding.Right - caption.Width, Padding.Top);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -238,8 +271,33 @@ class MainForm : RoundForm
             return (long)cmd.ExecuteScalar();
         });
         string last = Db.GetSetting("last_scan");
-        string when = last == null ? "" : ", обновлён " + DateTime.Parse(last).ToString("dd.MM HH:mm");
-        indexLabel.Text = $"В индексе {count:N0} файлов{when}";
+        string date = last == null ? "" : ShellUtil.FormatDate(DateTime.Parse(last));
+        string when = date == "" ? "" : "\r\nОбновлён " + char.ToLower(date[0]) + date[1..];
+        indexLabel.Text = $"{count:N0} файлов в индексе{when}";
+    }
+
+    // Windows потеряла часть событий
+    void OnOverflow()
+    {
+        if (DateTime.Now - lastOverflow < TimeSpan.FromMinutes(10))
+            return;
+        lastOverflow = DateTime.Now;
+        statusLabel.Text = "Изменений было слишком много, Windows сообщила не обо всех. Обновляю индекс.";
+        indexer.StartFullScan();
+    }
+
+    void RestartApp()
+    {
+        System.Diagnostics.Process.Start(Environment.ProcessPath, "settings --restart");
+        ExitApp();
+    }
+
+    async void UpdateInboxBadge()
+    {
+        int count = await Task.Run(Inbox.NewCount);
+        var button = nav.FirstOrDefault(n => n.Page == inboxPanel).Button;
+        if (button != null)
+            button.Badge = count;
     }
 
     void OnFirstShown()
@@ -261,6 +319,9 @@ class MainForm : RoundForm
             UpdateIndexInfo();
 
         indexer.StartWatching();
+        ActivityLog.Start(indexer);
+        Inbox.Restart();
+        ContentIndex.Start(indexer);
         searchPanel.UpdateDrives();
         if (searchPanel.Visible)
             searchPanel.Activate();

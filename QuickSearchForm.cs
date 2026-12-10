@@ -23,7 +23,8 @@ class QuickSearchForm : RoundForm
         DrawMode = DrawMode.OwnerDrawFixed,
         ItemHeight = RowHeight,
         IntegralHeight = false,
-        BackColor = Theme.Surface
+        BackColor = Theme.Surface,
+        ForeColor = Theme.Text
     };
     readonly Panel results = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(10, 4, 10, 10) };
     readonly Panel line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Separator };
@@ -47,21 +48,13 @@ class QuickSearchForm : RoundForm
         Padding = new Padding(1);
 
         box.Font = new Font(Theme.Base.FontFamily, 20f);
-        var icon = new Label
-        {
-            Text = Theme.GlyphSearch,
-            Font = Theme.IconsLarge,
-            ForeColor = Theme.Muted,
-            BackColor = Theme.Surface,
-            Dock = DockStyle.Left,
-            Width = 64,
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        var top = new Panel { Dock = DockStyle.Top, Height = BoxHeight - 2, BackColor = Theme.Surface, Padding = new Padding(0, 21, 24, 0) };
+        box.Dock = DockStyle.None;
+        var top = new Panel { Dock = DockStyle.Top, Height = BoxHeight - 2, BackColor = Theme.Surface };
         top.Controls.Add(box);
-        top.Controls.Add(icon);
+        // Лупа и текст — по центру поля
+        top.Paint += (s, e) => Theme.DrawMagnifier(e.Graphics, new Point(36, top.Height / 2 + 2), 26, Theme.Muted);
+        top.Resize += (s, e) => box.SetBounds(60, (top.Height - box.Height) / 2, top.Width - 60 - 24, box.Height);
         MakeDraggable(top);
-        MakeDraggable(icon);
 
         results.Controls.Add(list);
         results.Controls.Add(line);

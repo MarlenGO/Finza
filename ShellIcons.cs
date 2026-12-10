@@ -198,7 +198,48 @@ static class ShellUtil
 
     public static void ShowInExplorer(string path)
     {
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            // Файла нет — открыть папку
+            string dir = Path.GetDirectoryName(path);
+            if (dir != null && Directory.Exists(dir))
+                Process.Start("explorer.exe", "\"" + dir + "\"");
+            return;
+        }
         Process.Start("explorer.exe", "/select,\"" + path + "\"");
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHELLEXECUTEINFO
+    {
+        public int cbSize;
+        public uint fMask;
+        public IntPtr hwnd;
+        public string lpVerb;
+        public string lpFile;
+        public string lpParameters;
+        public string lpDirectory;
+        public int nShow;
+        public IntPtr hInstApp;
+        public IntPtr lpIDList;
+        public string lpClass;
+        public IntPtr hkeyClass;
+        public uint dwHotKey;
+        public IntPtr hIcon;
+        public IntPtr hProcess;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern bool ShellExecuteEx(ref SHELLEXECUTEINFO info);
+
+    // Окно «Свойства» Проводника
+    public static void ShowProperties(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+            return;
+        var info = new SHELLEXECUTEINFO { lpVerb = "properties", lpFile = path, nShow = 5, fMask = 0x0000000C };
+        info.cbSize = Marshal.SizeOf(info);
+        ShellExecuteEx(ref info);
     }
 
     // Коротко: 12 КБ, 3,4 МБ, 1,2 ГБ

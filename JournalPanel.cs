@@ -24,8 +24,8 @@ class JournalPanel : UserControl
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Журнал уборки");
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, BackColor = Theme.Background, Padding = new Padding(0, 4, 0, 0) };
-        var undoButton = Theme.MakeButton("Отменить выделенное", true);
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, BackColor = Theme.Background };
+        var undoButton = Theme.MakeButton("Вернуть на место", true);
         var refreshButton = new PillButton("Обновить", ButtonKind.Gray);
         bar.Controls.Add(undoButton);
         bar.Controls.Add(refreshButton);
@@ -39,7 +39,7 @@ class JournalPanel : UserControl
         list.Columns.Add("Когда", 130);
         list.Columns.Add("", 100);
         var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        card.Controls.Add(list);
+        card.Controls.Add(new ScrollHost(list));
         card.Controls.Add(emptyLabel);
 
         Controls.Add(card);
@@ -47,6 +47,9 @@ class JournalPanel : UserControl
         Controls.Add(header);
 
         undoButton.Click += (s, e) => UndoSelected();
+        // Активна только при выборе
+        undoButton.Enabled = false;
+        list.SelectedIndexChanged += (s, e) => undoButton.Enabled = list.SelectedItems.Count > 0;
         refreshButton.Click += (s, e) => Reload();
     }
 
@@ -69,7 +72,7 @@ class JournalPanel : UserControl
             list.Items.Add(item);
         }
         list.EndUpdate();
-        list.Visible = list.Items.Count > 0;
+        list.Parent.Visible = list.Items.Count > 0;
         emptyLabel.Visible = list.Items.Count == 0;
     }
 

@@ -57,8 +57,7 @@ class PhotosPanel : UserControl
         OwnerDraw = true,
         HideSelection = false,
         BorderStyle = BorderStyle.None,
-        BackColor = Theme.Surface,
-        ShowItemToolTips = true
+        BackColor = Theme.Surface
     };
     readonly Label emptyLabel = new Label
     {
@@ -89,17 +88,19 @@ class PhotosPanel : UserControl
         BackColor = Theme.Background;
         var header = Theme.MakeHeader("Фото");
 
-        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background, WrapContents = false };
-        mineSwitch.Margin = new Padding(0, 0, 20, 0);
+        var filters = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + Theme.RowGap, BackColor = Theme.Background, Padding = new Padding(0, 0, 0, Theme.RowGap) };
+        mineSwitch.Dock = DockStyle.Left;
+        periodSwitch.Dock = DockStyle.Right;
         filters.Controls.Add(mineSwitch);
         filters.Controls.Add(periodSwitch);
 
         // Размер ячейки задаёт ImageList
         list.LargeImageList = new ImageList { ImageSize = new Size(ThumbSize, ThumbSize) };
         // Плотная сетка, как в «Фото» на iPhone
-        list.HandleCreated += (s, e) => SendMessage(list.Handle, 0x1000 + 53, IntPtr.Zero, (IntPtr)((ThumbSize + 4) | ((ThumbSize + 4) << 16)));
+        list.HandleCreated += (s, e) => FitGrid();
+        list.Resize += (s, e) => FitGrid();
         var card = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(12) };
-        card.Controls.Add(list);
+        card.Controls.Add(new ScrollHost(list));
         card.Controls.Add(emptyLabel);
 
         Controls.Add(card);
@@ -115,9 +116,12 @@ class PhotosPanel : UserControl
         list.RetrieveVirtualItem += (s, e) =>
         {
             var row = rows[e.ItemIndex];
-            e.Item = new ListViewItem(row.Name) { ToolTipText = row.Name + "\r\n" + Db.FromDb(row.SortDate).ToString("d MMMM yyyy, HH:mm") };
+            // Без подписи: плитка не прыгает
+            e.Item = new ListViewItem("");
         };
         list.DrawItem += DrawPhoto;
+        Theme.DoubleBuffer(list);
+        SetupPeek();
         list.SelectedIndexChanged += (s, e) => list.Invalidate();
         list.VirtualItemsSelectionRangeChanged += (s, e) => list.Invalidate();
         list.DoubleClick += (s, e) =>
@@ -211,7 +215,7 @@ class PhotosPanel : UserControl
 
         var filtered = Filter(result, from, to, onlyMine);
         ShowRows(filtered);
-        StatusChanged?.Invoke("Фото: " + filtered.Count + " — по дате съёмки, новые сверху");
+        StatusChanged?.Invoke("Фото: " + filtered.Count);
     }
 
     // Период по дате съёмки, мелкие картинки — прочь
@@ -232,7 +236,7 @@ class PhotosPanel : UserControl
         list.SelectedIndices.Clear();
         list.VirtualListSize = rows.Count;
         list.Invalidate();
-        list.Visible = rows.Count > 0;
+        list.Parent.Visible = rows.Count > 0;
         emptyLabel.Visible = rows.Count == 0;
         emptyLabel.Text = "Ничего не найдено";
     }
@@ -376,6 +380,21 @@ class PhotosPanel : UserControl
     }
 
 
+    int tileSize = ThumbSize;
+
+    // Колонки на всю ширину, зазор 4
+    void FitGrid()
+    {
+        int width = list.Width - SystemInformation.VerticalScrollBarWidth - 10;
+        if (!list.IsHandleCreated || width < 100)
+            return;
+        int columns = Math.Max(1, width / (ThumbSize + 4));
+        int step = width / columns;
+        tileSize = step - 4;
+        SendMessage(list.Handle, 0x1000 + 53, IntPtr.Zero, (IntPtr)(step | (step << 16)));
+        list.Invalidate();
+    }
+
     void DrawPhoto(object sender, DrawListViewItemEventArgs e)
     {
         if (e.ItemIndex >= rows.Count)
@@ -390,7 +409,8 @@ class PhotosPanel : UserControl
         using (var back = new SolidBrush(Theme.Surface))
             g.FillRectangle(back, bounds);
 
-        var tile = new Rectangle(bounds.X + (bounds.Width - ThumbSize) / 2, bounds.Y + (bounds.Height - ThumbSize) / 2, ThumbSize, ThumbSize);
+        int size = tileSize;
+        var tile = new Rectangle(bounds.X + (bounds.Width - size) / 2, bounds.Y + 2, size, size);
 
         Image image;
         bool failed;
@@ -400,16 +420,20 @@ class PhotosPanel : UserControl
             failed = noThumb.Contains(row.Path);
         }
 
-        using var path = Theme.RoundRect(tile, 6);
+        using var path = Theme.RoundRect(tile, 4);
         if (image != null)
         {
             // Квадрат с обрезкой по краям
-            float scale = Math.Max((float)ThumbSize / image.Width, (float)ThumbSize / image.Height);
+            float scale = Math.Max((float)size / image.Width, (float)size / image.Height);
             int w = (int)(image.Width * scale);
             int h = (int)(image.Height * scale);
             g.SetClip(path);
-            g.DrawImage(image, tile.X + (ThumbSize - w) / 2, tile.Y + (ThumbSize - h) / 2, w, h);
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.DrawImage(image, tile.X + (size - w) / 2, tile.Y + (size - h) / 2, w, h);
             g.ResetClip();
+            // Тонкий контур для светлых снимков
+            using var edge = new Pen(Color.FromArgb(18, 0, 0, 0));
+            g.DrawPath(edge, path);
         }
         else
         {
@@ -431,6 +455,48 @@ class PhotosPanel : UserControl
         }
     }
 
+    // Просмотр по наведению
+    readonly System.Windows.Forms.Timer hoverTimer = new System.Windows.Forms.Timer { Interval = 1200 };
+    int hoverIndex = -1;
+    int peekedIndex = -1;
+
+    void SetupPeek()
+    {
+        list.MouseMove += (s, e) =>
+        {
+            int index = list.GetItemAt(e.X, e.Y)?.Index ?? -1;
+            if (index == hoverIndex)
+                return;
+            hoverIndex = index;
+            if (index != peekedIndex)
+                peekedIndex = -1;
+            hoverTimer.Stop();
+            if (index >= 0)
+                hoverTimer.Start();
+        };
+        list.MouseLeave += (s, e) =>
+        {
+            hoverTimer.Stop();
+            hoverIndex = -1;
+        };
+        list.MouseDown += (s, e) => hoverTimer.Stop();
+        list.MouseWheel += (s, e) => hoverTimer.Stop();
+        hoverTimer.Tick += (s, e) =>
+        {
+            hoverTimer.Stop();
+            // Только над плиткой, окно активно
+            if (hoverIndex < 0 || hoverIndex >= rows.Count || hoverIndex == peekedIndex)
+                return;
+            if (Form.ActiveForm != FindForm() || !list.ClientRectangle.Contains(list.PointToClient(Cursor.Position)))
+                return;
+            peekedIndex = hoverIndex;
+            var row = rows[hoverIndex];
+            Image thumb;
+            lock (thumbs)
+                thumbs.TryGetValue(row.Path, out thumb);
+            new PhotoPeek(FindForm(), row.Path, thumb).Show(FindForm());
+        };
+    }
     // Только для видимых — DrawItem вызывается лишь для них
     void RequestThumb(PhotoRow row)
     {
@@ -460,7 +526,7 @@ class PhotosPanel : UserControl
                 if (job.Version != loadVersion)
                     continue;
 
-                var image = Thumbnails.Get(job.Path, job.Mtime, ThumbSize);
+                var image = Thumbnails.Get(job.Path, job.Mtime, Thumbnails.Quality);
                 lock (thumbs)
                 {
                     if (image == null)
@@ -468,7 +534,7 @@ class PhotosPanel : UserControl
                     else
                     {
                         // Держим в памяти немного, остальное соберёт GC
-                        if (thumbs.Count > 600)
+                        if (thumbs.Count > 400)
                         {
                             thumbs.Clear();
                             lock (thumbQueue)
@@ -525,7 +591,7 @@ static class Thumbnails
 
             var image = FromShell(path, size);
             if (image != null)
-                image.Save(cacheFile, ImageFormat.Jpeg);
+                SaveJpeg(image, cacheFile);
             return image;
         }
         catch
@@ -557,9 +623,131 @@ static class Thumbnails
         }
     }
 
+    // Размер с запасом, чтобы плитка была чёткой
+    public const int Quality = 360;
+
+    static void SaveJpeg(Image image, string file)
+    {
+        var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+        using var options = new EncoderParameters(1);
+        options.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
+        image.Save(file, codec, options);
+    }
+
     static string CachePath(string path, long mtime)
     {
-        byte[] hash = SHA1.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant() + "|" + mtime));
+        byte[] hash = SHA1.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant() + "|" + mtime + "|" + Quality));
         return Path.Combine(Db.ThumbDir, Convert.ToHexString(hash) + ".jpg");
+    }
+}
+
+// Фото крупно поверх окна
+class PhotoPeek : Form
+{
+    readonly Bitmap backdrop;
+    readonly Image thumb;
+    Image full;
+    readonly Point origin;
+    readonly System.Windows.Forms.Timer fade = new System.Windows.Forms.Timer { Interval = 15 };
+    bool closing;
+
+    public PhotoPeek(Form owner, string path, Image thumb)
+    {
+        this.thumb = thumb;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = owner.Bounds;
+        Opacity = 0;
+        KeyPreview = true;
+        DoubleBuffered = true;
+        origin = Cursor.Position;
+
+        // Затемнённый снимок окна
+        backdrop = new Bitmap(Width, Height);
+        using (var g = Graphics.FromImage(backdrop))
+        {
+            g.CopyFromScreen(Location, Point.Empty, Size);
+            using var dim = new SolidBrush(Color.FromArgb(120, 0, 0, 0));
+            g.FillRectangle(dim, 0, 0, Width, Height);
+        }
+
+        // Плавное появление
+        fade.Tick += (s, e) =>
+        {
+            Opacity = Math.Min(1, Opacity + 0.16);
+            if (Opacity >= 1)
+                fade.Stop();
+        };
+        Shown += (s, e) => fade.Start();
+
+        // Полный размер — фоном
+        int max = Math.Max(Width, Height);
+        Task.Run(() => PreviewPane.LoadImage(path, max) ?? Thumbnails.FromShell(path, Math.Min(max, 1600), false)).ContinueWith(task =>
+        {
+            if (IsDisposed || task.Result == null)
+            {
+                task.Result?.Dispose();
+                return;
+            }
+            BeginInvoke(() =>
+            {
+                full = task.Result;
+                Invalidate();
+            });
+        });
+
+        MouseMove += (s, e) =>
+        {
+            var p = Cursor.Position;
+            if (Math.Abs(p.X - origin.X) > 8 || Math.Abs(p.Y - origin.Y) > 8)
+                Finish();
+        };
+        MouseDown += (s, e) => Finish();
+        MouseWheel += (s, e) => Finish();
+        KeyDown += (s, e) => Finish();
+        Deactivate += (s, e) => Finish();
+    }
+
+    void Finish()
+    {
+        if (closing)
+            return;
+        closing = true;
+        Close();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.DrawImageUnscaled(backdrop, 0, 0);
+        var image = full ?? thumb;
+        if (image == null)
+            return;
+        // Вписать с полями
+        var area = new Rectangle(48, 48, Width - 96, Height - 96);
+        float scale = Math.Min((float)area.Width / image.Width, (float)area.Height / image.Height);
+        if (full == null)
+            scale = Math.Min(scale, 3f);
+        int w = (int)(image.Width * scale), h = (int)(image.Height * scale);
+        var r = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+        using var path = Theme.RoundRect(r, 12);
+        g.SetClip(path);
+        g.DrawImage(image, r);
+        g.ResetClip();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            fade.Dispose();
+            backdrop.Dispose();
+            full?.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

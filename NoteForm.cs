@@ -3,7 +3,6 @@
 // Диалог добавления/изменения записи
 class NoteForm : RoundForm
 {
-    const int RowHeight = 46;
 
     readonly TextBox titleBox = MakeBox();
     readonly TextBox tagsBox = MakeBox();
@@ -26,10 +25,11 @@ class NoteForm : RoundForm
         Multiline = true,
         AcceptsReturn = true,
         AcceptsTab = true,
-        ScrollBars = ScrollBars.None,
+        ScrollBars = ScrollBars.Vertical,
         WordWrap = true,
         BorderStyle = BorderStyle.None,
         BackColor = Theme.Surface,
+        ForeColor = Theme.Text,
         Font = Theme.Mono
     };
 
@@ -79,7 +79,7 @@ class NoteForm : RoundForm
         categorySwitch.Dock = DockStyle.Fill;
         categoryRow.Controls.Add(categorySwitch);
 
-        var mainCard = MakeCard(Row("Название", titleBox), Row("Теги", tagsBox, true));
+        var mainCard = Theme.MakeGroup(Theme.MakeRow("Название", titleBox), Theme.MakeRow("Теги", tagsBox, true));
 
         // Пароль: логин и скрытый пароль с «глазом»
         passwordBox.UseSystemPasswordChar = true;
@@ -99,21 +99,19 @@ class NoteForm : RoundForm
             passwordBox.UseSystemPasswordChar = !passwordBox.UseSystemPasswordChar;
             eye.ForeColor = passwordBox.UseSystemPasswordChar ? Theme.Muted : Theme.Accent;
         };
-        var passwordRow = Row("Пароль", passwordBox, true);
+        var passwordRow = Theme.MakeRow("Пароль", passwordBox, true);
         passwordRow.Controls.Add(eye);
-        passwordPanel.Controls.Add(MakeCard(Row("Логин", loginBox), passwordRow));
+        passwordPanel.Controls.Add(Theme.MakeGroup(Theme.MakeRow("Логин", loginBox), passwordRow));
 
         // Текст
         var textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(14, 12, 4, 10) };
-        textCard.Controls.Add(textBox);
-        textBox.TextChanged += (s, e) => UpdateScroll();
-        textBox.Resize += (s, e) => UpdateScroll();
+        textCard.Controls.Add(new ScrollHost(textBox));
         textPanel.Controls.Add(textCard);
 
         // Файл
         var pickFile = new PillButton("Файл…", ButtonKind.Tinted) { Dock = DockStyle.Right, Height = 30 };
         var pickFolder = new PillButton("Папка…", ButtonKind.Tinted) { Dock = DockStyle.Right, Height = 30 };
-        var sourceRow = Row("Откуда", sourceLabel);
+        var sourceRow = Theme.MakeRow("Откуда", sourceLabel);
         var buttonsHost = new Panel { Dock = DockStyle.Right, Width = pickFile.Width + pickFolder.Width + 8, BackColor = Theme.Surface, Padding = new Padding(0, 8, 0, 8) };
         var space = new Panel { Dock = DockStyle.Right, Width = 8, BackColor = Theme.Surface };
         buttonsHost.Controls.Add(pickFile);
@@ -124,8 +122,8 @@ class NoteForm : RoundForm
         originalSwitch.SelectedIndex = 1;
         var originalHost = new Panel { BackColor = Theme.Surface, Padding = new Padding(0, 7, 0, 7) };
         originalHost.Controls.Add(originalSwitch);
-        originalRow = Row("Оригинал", originalHost, true);
-        filePanel.Controls.Add(MakeCard(sourceRow, originalRow));
+        originalRow = Theme.MakeRow("Оригинал", originalHost, true);
+        filePanel.Controls.Add(Theme.MakeGroup(sourceRow, originalRow));
 
         modeSwitch.Dock = DockStyle.Left;
         var modePad = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(0, 0, 0, 14) };
@@ -210,52 +208,6 @@ class NoteForm : RoundForm
         _ => (Theme.GlyphFile, Theme.Teal)
     };
 
-    // Строка как в Настройках iPhone
-    static Panel Row(string label, Control field, bool last = false)
-    {
-        var row = new Panel { Dock = DockStyle.Top, Height = RowHeight, BackColor = Theme.Surface, Padding = new Padding(16, 0, 10, 1) };
-        var caption = new Label { Text = label, Dock = DockStyle.Left, Width = 104, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Text, BackColor = Theme.Surface };
-        Control holder = field;
-        if (field is TextBox)
-        {
-            // Поле по центру строки
-            holder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(0, (RowHeight - field.PreferredSize.Height) / 2 + 1, 0, 0) };
-            holder.Controls.Add(field);
-            caption.Click += (s, e) => field.Focus();
-            holder.Click += (s, e) => field.Focus();
-        }
-        holder.Dock = DockStyle.Fill;
-        row.Controls.Add(holder);
-        row.Controls.Add(caption);
-        if (!last)
-        {
-            row.Paint += (s, e) =>
-            {
-                using var pen = new Pen(Theme.Separator);
-                e.Graphics.DrawLine(pen, 16, row.Height - 1, row.Width, row.Height - 1);
-            };
-        }
-        return row;
-    }
-
-    static RoundPanel MakeCard(params Panel[] rows)
-    {
-        var card = new RoundPanel { Dock = DockStyle.Top, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(6, 4, 6, 4) };
-        card.Height = rows.Length * RowHeight + 8;
-        for (int i = rows.Length - 1; i >= 0; i--)
-            card.Controls.Add(rows[i]);
-        return card;
-    }
-
-    // Прокрутка только когда нужна
-    void UpdateScroll()
-    {
-        int lines = textBox.GetLineFromCharIndex(textBox.TextLength) + 1;
-        var want = lines * textBox.Font.Height > textBox.ClientSize.Height ? ScrollBars.Vertical : ScrollBars.None;
-        if (textBox.ScrollBars != want)
-            textBox.ScrollBars = want;
-    }
-
     string Category => Vault.Categories[categorySwitch.SelectedIndex];
 
     void SetSource(string path)
@@ -277,7 +229,7 @@ class NoteForm : RoundForm
         textPanel.Visible = Category == Vault.Code || (isTemplate && !templateFile);
         modeRow.Visible = isTemplate;
         originalRow.Visible = Category == Vault.FileItem;
-        filePanel.Controls[0].Height = (Category == Vault.FileItem ? 2 : 1) * RowHeight + 8;
+        filePanel.Controls[0].Height = (Category == Vault.FileItem ? 2 : 1) * Theme.RowHeight + 8;
         if (sourceLabel.Text.Length == 0)
         {
             sourceLabel.Text = "Не выбрано";

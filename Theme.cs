@@ -6,30 +6,64 @@ namespace Finza;
 // Оформление в духе iOS / macOS
 static class Theme
 {
-    // Системные цвета Apple, светлая тема
-    public static readonly Color Background = Color.FromArgb(242, 242, 247);
-    public static readonly Color Surface = Color.White;
-    public static readonly Color Sidebar = Color.FromArgb(242, 242, 247);
-    public static readonly Color Border = Color.FromArgb(222, 222, 227);
-    public static readonly Color Separator = Color.FromArgb(232, 232, 236);
-    public static readonly Color Fill = Color.FromArgb(227, 227, 232);
-    public static readonly Color FieldOnCard = Color.FromArgb(242, 242, 245);
-    public static readonly Color Text = Color.FromArgb(0, 0, 0);
-    public static readonly Color Muted = Color.FromArgb(134, 134, 139);
-    public static readonly Color Accent = Color.FromArgb(0, 122, 255);
-    public static readonly Color AccentDark = Color.FromArgb(0, 98, 214);
-    public static readonly Color AccentLight = Color.FromArgb(226, 239, 255);
-    public static readonly Color Hover = Color.FromArgb(232, 232, 237);
-    public static readonly Color Warning = Color.FromArgb(255, 245, 220);
-    public static readonly Color Danger = Color.FromArgb(255, 59, 48);
-    public static readonly Color DangerLight = Color.FromArgb(255, 233, 232);
-    public static readonly Color Green = Color.FromArgb(52, 199, 89);
-    public static readonly Color Orange = Color.FromArgb(255, 149, 0);
-    public static readonly Color Purple = Color.FromArgb(175, 82, 222);
-    public static readonly Color Indigo = Color.FromArgb(88, 86, 214);
-    public static readonly Color Teal = Color.FromArgb(48, 176, 199);
-    public static readonly Color Pink = Color.FromArgb(255, 45, 85);
-    public static readonly Color Gray = Color.FromArgb(142, 142, 147);
+    // Тема: system / light / dark
+    public static readonly bool Dark = DetectDark();
+
+    // Системные цвета Apple: светлая и тёмная
+    public static readonly Color Background = Pick(242, 242, 247, 28, 28, 30);
+    public static readonly Color Surface = Pick(255, 255, 255, 44, 44, 46);
+    public static readonly Color Sidebar = Pick(242, 242, 247, 28, 28, 30);
+    public static readonly Color Border = Pick(222, 222, 227, 58, 58, 60);
+    public static readonly Color Separator = Pick(232, 232, 236, 58, 58, 61);
+    public static readonly Color Fill = Pick(227, 227, 232, 58, 58, 60);
+    public static readonly Color FieldOnCard = Pick(242, 242, 245, 58, 58, 60);
+    public static readonly Color Text = Pick(0, 0, 0, 255, 255, 255);
+    public static readonly Color SecondaryText = Pick(60, 60, 67, 210, 210, 215);
+    public static readonly Color Muted = Pick(134, 134, 139, 152, 152, 157);
+    public static readonly Color Accent = Pick(0, 122, 255, 10, 132, 255);
+    public static readonly Color AccentDark = Pick(0, 98, 214, 64, 156, 255);
+    public static readonly Color AccentLight = Pick(226, 239, 255, 23, 52, 87);
+    public static readonly Color Hover = Pick(232, 232, 237, 50, 50, 53);
+    public static readonly Color Warning = Pick(255, 245, 220, 74, 60, 24);
+    public static readonly Color Danger = Pick(255, 59, 48, 255, 69, 58);
+    public static readonly Color DangerLight = Pick(255, 233, 232, 84, 36, 34);
+    public static readonly Color Green = Pick(52, 199, 89, 48, 209, 88);
+    public static readonly Color Orange = Pick(255, 149, 0, 255, 159, 10);
+    public static readonly Color Purple = Pick(175, 82, 222, 191, 90, 242);
+    public static readonly Color Indigo = Pick(88, 86, 214, 94, 92, 230);
+    public static readonly Color Teal = Pick(48, 176, 199, 64, 200, 224);
+    public static readonly Color Pink = Pick(255, 45, 85, 255, 55, 95);
+    public static readonly Color Gray = Pick(142, 142, 147, 142, 142, 147);
+    public static readonly Color Brown = Pick(162, 132, 94, 172, 142, 104);
+
+    // Мелкие детали элементов
+    public static readonly Color Knob = Pick(255, 255, 255, 99, 99, 102);
+    public static readonly Color SegmentLine = Pick(200, 200, 205, 84, 84, 88);
+    public static readonly Color ToggleOff = Pick(220, 220, 225, 72, 72, 76);
+    public static readonly Color CheckRing = Pick(199, 199, 204, 99, 99, 104);
+    public static readonly Color CardHover = Pick(247, 247, 249, 54, 54, 56);
+    public static readonly Color Pressed = Pick(214, 214, 219, 72, 72, 76);
+    public static readonly Color WindowEdge = Pick(205, 205, 210, 64, 64, 68);
+    public static readonly Color Handle = Pick(190, 190, 196, 99, 99, 104);
+    public static readonly Color Thumb = Pick(60, 60, 67, 235, 235, 245);
+
+    static Color Pick(int r, int g, int b, int dr, int dg, int db)
+    {
+        return Dark ? Color.FromArgb(dr, dg, db) : Color.FromArgb(r, g, b);
+    }
+
+    static bool DetectDark()
+    {
+        string mode = "system";
+        try { mode = Db.GetSetting("theme", "system"); } catch { }
+        if (mode == "dark")
+            return true;
+        if (mode == "light")
+            return false;
+        // Как в Windows
+        var value = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+        return value is int light && light == 0;
+    }
 
     // SF Pro, если установлен
     static readonly string Family = HasFont("SF Pro Text") ? "SF Pro Text" : "Segoe UI";
@@ -68,6 +102,11 @@ static class Theme
     public const string GlyphOpen = "";
     public const string GlyphSmart = "";
     public const string GlyphRules = "";
+    public const string GlyphActivity = "";
+    public const string GlyphInbox = "";
+    public const string GlyphDrive = "";
+    public const string GlyphStar = "";
+    public const string GlyphUp = "";
     public const string GlyphPreview = "";
 
     static bool HasFont(string name)
@@ -86,6 +125,18 @@ static class Theme
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     static extern int SetWindowTheme(IntPtr hwnd, string appName, string idList);
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct LVGROUPMETRICS
+    {
+        public int cbSize;
+        public uint mask;
+        public uint Left, Top, Right, Bottom;
+        public int crLeft, crTop, crRight, crBottom, crHeader, crFooter;
+    }
+
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, ref LVGROUPMETRICS l);
+
     // Таблица как в iOS: строки, тонкие линии, синее выделение
     public static void StyleList(ListView list)
     {
@@ -95,7 +146,14 @@ static class Theme
         list.ForeColor = Text;
         list.FullRowSelect = true;
         list.OwnerDraw = true;
-        list.HandleCreated += (s, e) => SetWindowTheme(list.Handle, "Explorer", null);
+        DoubleBuffer(list);
+        list.HandleCreated += (s, e) =>
+        {
+            SetWindowTheme(list.Handle, "", "");   // без линий Windows
+            // Заголовки групп цветом текста
+            var metrics = new LVGROUPMETRICS { cbSize = Marshal.SizeOf<LVGROUPMETRICS>(), mask = 4, crHeader = ColorTranslator.ToWin32(Text) };
+            SendMessage(list.Handle, 0x109B, IntPtr.Zero, ref metrics);
+        };
         list.GotFocus += (s, e) => list.Invalidate();
         list.LostFocus += (s, e) => list.Invalidate();
         list.ItemChecked += (s, e) => list.Invalidate(e.Item.Bounds);
@@ -113,7 +171,15 @@ static class Theme
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
             if (e.Header.TextAlign == HorizontalAlignment.Right)
                 flags |= TextFormatFlags.Right;
-            var rect = new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 20, e.Bounds.Height);
+            // Первая колонка — над текстом строк
+            int left = 10;
+            if (e.ColumnIndex == 0)
+            {
+                left = 10 + (list.CheckBoxes ? 24 : 0);
+                if (list.SmallImageList != null)
+                    left += list.SmallImageList.ImageSize.Width + 10;
+            }
+            var rect = new Rectangle(e.Bounds.X + left, e.Bounds.Y, e.Bounds.Width - left - 10, e.Bounds.Height);
             TextRenderer.DrawText(g, e.Header.Text, Small, rect, Muted, flags);
         };
 
@@ -190,6 +256,13 @@ static class Theme
         };
     }
 
+    // Без мигания при перерисовке
+    public static void DoubleBuffer(Control control)
+    {
+        typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?.SetValue(control, true);
+    }
+
     // Узко — сжать, широко — растянуть последнюю
     public static void FitColumns(ListView list)
     {
@@ -199,22 +272,24 @@ static class Theme
         var widths = new int[count];
         for (int i = 0; i < count; i++)
         {
-            list.Columns[i].Tag ??= list.Columns[i].Width;   // желаемая ширина
+            // Желаемая ширина, под масштаб экрана
+            list.Columns[i].Tag ??= list.Columns[i].Width * list.DeviceDpi / 96;
             widths[i] = (int)list.Columns[i].Tag;
         }
         // Место под вертикальную прокрутку — всегда
-        int available = list.Width - SystemInformation.VerticalScrollBarWidth - 4;
+        int available = list.Width - SystemInformation.VerticalScrollBarWidth - 10;
+        int min = 150 * list.DeviceDpi / 96;
         int deficit = widths.Sum() - available;
         // Сначала широкая последняя, потом имя
         if (count > 1 && deficit > 0)
         {
-            int cut = Math.Min(deficit, Math.Max(0, widths[count - 1] - 150));
+            int cut = Math.Min(deficit, Math.Max(0, widths[count - 1] - min));
             widths[count - 1] -= cut;
             deficit -= cut;
         }
         if (deficit > 0)
         {
-            int cut = Math.Min(deficit, Math.Max(0, widths[0] - 150));
+            int cut = Math.Min(deficit, Math.Max(0, widths[0] - min));
             widths[0] -= cut;
             deficit -= cut;
         }
@@ -251,7 +326,7 @@ static class Theme
         }
         else
         {
-            using var pen = new Pen(inverted ? Color.White : Color.FromArgb(199, 199, 204), 1.5f);
+            using var pen = new Pen(inverted ? Color.White : CheckRing, 1.5f);
             g.DrawEllipse(pen, r);
         }
     }
@@ -277,49 +352,103 @@ static class Theme
     // Крупный заголовок, как в iOS
     public static Panel MakeHeader(string title)
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Background };
-        var titleLabel = MakeLabel(title, Title);
-        titleLabel.Location = new Point(0, 2);
-        panel.Controls.Add(titleLabel);
+        var panel = new Panel { Dock = DockStyle.Top, Height = HeaderHeight, BackColor = Background };
+        // Без отступов — ровно по краю карточек
+        panel.Paint += (s, e) => TextRenderer.DrawText(e.Graphics, title, Title, new Point(-2, 0), Text, TextFormatFlags.NoPadding);
         RoundForm.MakeDraggable(panel);
-        RoundForm.MakeDraggable(titleLabel);
         return panel;
     }
+
+    // Единая сетка размеров
+    public const int ControlHeight = 32;
+    public const int Gap = 8;
+    public const int HeaderHeight = 56;
+    public const int RowGap = 14;
 
     // Серое поле поиска с лупой
     public static Panel MakeSearchBox(out TextBox box, bool large = false, bool onCard = false)
     {
         Color back = onCard ? FieldOnCard : Fill;
+        int height = large ? 40 : ControlHeight;
+        var font = large ? Large : Base;
+        int iconLeft = large ? 13 : 10;
+        int textLeft = large ? 40 : 32;
         var panel = new RoundPanel
         {
-            Height = large ? 42 : 34,
+            Height = height,
             BackColor = back,
-            Radius = 10,
-            Padding = new Padding(large ? 40 : 32, large ? 11 : 8, 10, 0)
+            Radius = large ? 10 : 9
         };
         box = new TextBox
         {
             BorderStyle = BorderStyle.None,
-            Dock = DockStyle.Fill,
-            Font = large ? Large : Base,
+            Font = font,
             BackColor = back,
             ForeColor = Text
         };
         var textBox = box;
-        var icon = new Label
-        {
-            Text = GlyphSearch,
-            Font = IconsSmall,
-            ForeColor = Muted,
-            BackColor = back,
-            AutoSize = true,
-            Location = new Point(large ? 14 : 10, large ? 13 : 10)
-        };
         panel.Controls.Add(box);
-        panel.Controls.Add(icon);
+        // Лупа и текст — по центру поля
+        int iconSize = large ? 16 : 14;
+        panel.Paint += (s, e) => DrawMagnifier(e.Graphics, new Point(iconLeft + iconSize / 2, panel.Height / 2 + 1), iconSize, Muted);
+        panel.Resize += (s, e) => textBox.SetBounds(textLeft, (panel.Height - textBox.Height) / 2, panel.Width - textLeft - 10, textBox.Height);
         panel.Click += (s, e) => textBox.Focus();
-        icon.Click += (s, e) => textBox.Focus();
         return panel;
+    }
+
+    // Строка как в Настройках iPhone
+    public const int RowHeight = 46;
+
+    public static Panel MakeRow(string label, Control field, bool last = false, int labelWidth = 120)
+    {
+        var row = new Panel { Dock = DockStyle.Top, Height = RowHeight, BackColor = Theme.Surface, Padding = new Padding(16, 0, 10, 1) };
+        var caption = new Label { Text = label, Dock = DockStyle.Left, Width = labelWidth, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.Text, BackColor = Theme.Surface };
+        Control holder = field;
+        if (field is TextBox)
+        {
+            // Поле по центру строки
+            holder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(0, (RowHeight - field.PreferredSize.Height) / 2 + 1, 0, 0) };
+            holder.Controls.Add(field);
+            caption.Click += (s, e) => field.Focus();
+            holder.Click += (s, e) => field.Focus();
+        }
+        holder.Dock = DockStyle.Fill;
+        row.Controls.Add(holder);
+        row.Controls.Add(caption);
+        if (!last)
+        {
+            row.Paint += (s, e) =>
+            {
+                using var pen = new Pen(Theme.Separator);
+                e.Graphics.DrawLine(pen, 16, row.Height - 1, row.Width, row.Height - 1);
+            };
+        }
+        return row;
+    }
+
+    public static RoundPanel MakeGroup(params Panel[] rows)
+    {
+        var card = new RoundPanel { Dock = DockStyle.Top, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(6, 4, 6, 4) };
+        card.Height = rows.Length * RowHeight + 8;
+        for (int i = rows.Length - 1; i >= 0; i--)
+            card.Controls.Add(rows[i]);
+        return card;
+    }
+
+    // Лупа линиями: точный центр
+    public static void DrawMagnifier(Graphics g, Point center, int size, Color color)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float stroke = Math.Max(1.6f, size / 10f);
+        float d = size * 0.68f;
+        // Круг сверху слева, ручка вниз вправо
+        float x = center.X - size / 2f + stroke / 2;
+        float y = center.Y - size / 2f + stroke / 2;
+        using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawEllipse(pen, x, y, d, d);
+        float k = 0.7071f * d / 2;
+        float cx = x + d / 2, cy = y + d / 2;
+        g.DrawLine(pen, cx + k, cy + k, center.X + size / 2f - stroke / 2, center.Y + size / 2f - stroke / 2);
     }
 
     // Первые count элементов делят ширину поровну
@@ -427,15 +556,15 @@ class PillButton : Button
         Cursor = Cursors.Hand;
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
-        Margin = new Padding(0, 0, 8, 0);
-        Height = 34;
+        Margin = new Padding(0, 0, Theme.Gap, 0);
+        Height = Theme.ControlHeight;
         Text = text;
     }
 
     protected override void OnTextChanged(EventArgs e)
     {
         base.OnTextChanged(e);
-        Width = Math.Max(80, TextRenderer.MeasureText(Text, Font).Width + 34);
+        Width = Math.Max(76, TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 32);
         Invalidate();
     }
 
@@ -564,15 +693,15 @@ class Segmented : Control
                 using (var brush = new SolidBrush(Color.FromArgb(28, 0, 0, 0)))
                     g.FillPath(brush, shadow);
                 using (var path = Theme.RoundRect(new Rectangle(r.X, r.Y, r.Width - 1, r.Height), 7))
-                using (var brush = new SolidBrush(Color.White))
+                using (var brush = new SolidBrush(Theme.Knob))
                     g.FillPath(brush, path);
             }
             else if (i > 0 && i - 1 != selected)
             {
-                using var pen = new Pen(Color.FromArgb(200, 200, 205));
+                using var pen = new Pen(Theme.SegmentLine);
                 g.DrawLine(pen, r.X, r.Y + 8, r.X, r.Bottom - 8);
             }
-            var color = i == selected || i == hover ? Theme.Text : Color.FromArgb(60, 60, 67);
+            var color = i == selected || i == hover ? Theme.Text : Theme.SecondaryText;
             TextRenderer.DrawText(g, Items[i], i == selected ? Theme.Bold : Theme.Base, r, color,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
@@ -616,7 +745,7 @@ class Toggle : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var track = new Rectangle(0, (Height - 26) / 2, 44, 26);
         using (var path = Theme.RoundRect(track, 13))
-        using (var brush = new SolidBrush(isOn ? Theme.Green : Color.FromArgb(220, 220, 225)))
+        using (var brush = new SolidBrush(isOn ? Theme.Green : Theme.ToggleOff))
             g.FillPath(brush, path);
         var knob = new Rectangle(isOn ? track.Right - 24 : track.X + 2, track.Y + 2, 22, 22);
         using (var shadow = new SolidBrush(Color.FromArgb(40, 0, 0, 0)))
@@ -669,8 +798,30 @@ class NavButton : Control
             g.FillPath(brush, path);
         }
         Theme.DrawTile(g, new Rectangle(20, (Height - 28) / 2, 28, 28), selected ? Color.FromArgb(60, 255, 255, 255) : TileColor, Glyph);
-        TextRenderer.DrawText(g, Text, selected ? Theme.Bold : Theme.Base, new Rectangle(58, 0, Width - 64, Height),
-            selected ? Color.White : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        int right = Width - 64;
+        if (badge > 0)
+        {
+            // Счётчик справа, как в iOS
+            string count = badge > 999 ? "999+" : badge.ToString();
+            int w = Math.Max(22, TextRenderer.MeasureText(count, Theme.Small).Width + 10);
+            var pill = new Rectangle(Width - 22 - w, (Height - 20) / 2, w, 20);
+            using (var path = Theme.RoundRect(pill, 10))
+            using (var brush = new SolidBrush(selected ? Color.FromArgb(70, 255, 255, 255) : Theme.Fill))
+                g.FillPath(brush, path);
+            TextRenderer.DrawText(g, count, Theme.Small, pill, selected ? Color.White : Theme.SecondaryText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            right = pill.X - 62;
+        }
+        TextRenderer.DrawText(g, Text, selected ? Theme.Bold : Theme.Base, new Rectangle(58, 0, right, Height),
+            selected ? Color.White : Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+    }
+
+    int badge;
+
+    public int Badge
+    {
+        get => badge;
+        set { if (badge != value) { badge = value; Invalidate(); } }
     }
 }
 
@@ -690,8 +841,8 @@ class ActionCard : Control
         TileColor = tile;
         Cursor = Cursors.Hand;
         DoubleBuffered = true;
-        Size = new Size(230, 100);
-        Margin = new Padding(0, 0, 12, 12);
+        Size = new Size(230, 60);
+        Margin = new Padding(0, 0, 12, 0);
     }
 
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -704,21 +855,220 @@ class ActionCard : Control
         g.Clear(Parent?.BackColor ?? Theme.Background);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = Theme.RoundRect(rect, 14))
-        using (var brush = new SolidBrush(hover && Enabled ? Color.FromArgb(250, 250, 252) : Theme.Surface))
-        {
+        // Наведение — чуть темнее, как нажатие в iOS
+        using (var path = Theme.RoundRect(rect, 12))
+        using (var brush = new SolidBrush(hover && Enabled ? Theme.CardHover : Theme.Surface))
             g.FillPath(brush, path);
-            if (hover && Enabled)
-            {
-                using var pen = new Pen(Theme.Border);
-                g.DrawPath(pen, path);
-            }
-        }
 
-        Theme.DrawTile(g, new Rectangle(16, 18, 34, 34), Enabled ? TileColor : Theme.Gray, Glyph, Theme.Icons);
-        TextRenderer.DrawText(g, Text, Theme.Headline, new Rectangle(62, 16, Width - 72, 24),
-            Enabled ? Theme.Text : Theme.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-        TextRenderer.DrawText(g, Description, Theme.Small, new Rectangle(62, 40, Width - 72, Height - 46), Theme.Muted,
-            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+        int tile = 30;
+        Theme.DrawTile(g, new Rectangle(14, (Height - tile) / 2, tile, tile), Enabled ? TileColor : Theme.Gray, Glyph, Theme.IconsSmall);
+        var color = Enabled ? Theme.Text : Theme.Muted;
+        var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        if (string.IsNullOrEmpty(Description))
+            TextRenderer.DrawText(g, Text, Theme.Bold, new Rectangle(56, 0, Width - 66, Height), color, flags);
+        else
+        {
+            TextRenderer.DrawText(g, Text, Theme.Bold, new Rectangle(56, Height / 2 - 20, Width - 66, 20), color, flags);
+            TextRenderer.DrawText(g, Description, Theme.Small, new Rectangle(56, Height / 2, Width - 66, 18), Theme.Muted, flags);
+        }
+    }
+}
+
+// Тонкая полоса прокрутки вместо системной
+class ScrollHost : Panel
+{
+    readonly Control inner;
+    readonly ScrollStrip strip;
+    readonly Watcher watcher;
+
+    public ScrollHost(Control inner)
+    {
+        this.inner = inner;
+        BackColor = inner.BackColor;
+        Dock = DockStyle.Fill;
+        inner.Dock = DockStyle.None;
+        strip = new ScrollStrip(inner) { BackColor = inner.BackColor };
+        Controls.Add(strip);
+        Controls.Add(inner);
+        // Следим за прокруткой списка
+        watcher = new Watcher(strip.Check);
+        inner.HandleCreated += (s, e) => watcher.AssignHandle(inner.Handle);
+        inner.HandleDestroyed += (s, e) => watcher.ReleaseHandle();
+        if (inner.IsHandleCreated)
+            watcher.AssignHandle(inner.Handle);
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        // Системная полоса уходит за край
+        inner.Bounds = new Rectangle(0, 0, ClientSize.Width + SystemInformation.VerticalScrollBarWidth, ClientSize.Height);
+        strip.Bounds = new Rectangle(ClientSize.Width - 10, 0, 10, ClientSize.Height);
+    }
+
+    class Watcher : NativeWindow
+    {
+        readonly Action changed;
+        public Watcher(Action changed) { this.changed = changed; }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            changed();
+        }
+    }
+}
+
+class ScrollStrip : Control
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct SCROLLINFO { public int cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetScrollInfo(IntPtr hwnd, int bar, ref SCROLLINFO info);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+
+    readonly Control target;
+    SCROLLINFO last;
+    bool hover;
+    int dragOffset = -1;
+
+    public ScrollStrip(Control target)
+    {
+        this.target = target;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    SCROLLINFO Info()
+    {
+        var info = new SCROLLINFO { cbSize = 28, fMask = 0x17 };
+        if (!target.IsHandleCreated || !GetScrollInfo(target.Handle, 1, ref info))
+            info = new SCROLLINFO();
+        return info;
+    }
+
+    // Перерисовать, только если сдвинулось
+    public void Check()
+    {
+        if (IsDisposed)
+            return;
+        var info = Info();
+        if (info.nPos != last.nPos || info.nPage != last.nPage || info.nMax != last.nMax)
+        {
+            last = info;
+            Invalidate();
+        }
+    }
+
+    Rectangle Thumb(SCROLLINFO info)
+    {
+        int range = info.nMax - info.nMin + 1;
+        if (info.nPage <= 0 || range <= info.nPage)
+            return Rectangle.Empty;
+        int track = Height - 8;
+        int size = Math.Max(36, track * info.nPage / range);
+        int y = 4 + (int)((long)(track - size) * (info.nPos - info.nMin) / Math.Max(1, range - info.nPage));
+        return new Rectangle(0, y, Width, size);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        var thumb = Thumb(Info());
+        if (thumb.IsEmpty)
+            return;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        int width = hover || dragOffset >= 0 ? 7 : 5;
+        var r = new Rectangle(Width - width - 2, thumb.Y, width, thumb.Height);
+        using var path = Theme.RoundRect(r, width / 2);
+        using var brush = new SolidBrush(Color.FromArgb(hover || dragOffset >= 0 ? 110 : 70, Theme.Thumb));
+        g.FillPath(brush, path);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        var thumb = Thumb(Info());
+        if (thumb.IsEmpty)
+            return;
+        if (e.Y >= thumb.Y && e.Y < thumb.Bottom)
+            dragOffset = e.Y - thumb.Y;
+        else
+            SendMessage(target.Handle, 0x115, (IntPtr)(e.Y < thumb.Y ? 2 : 3), IntPtr.Zero);   // на страницу
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        dragOffset = -1;
+        Invalidate();
+        base.OnMouseUp(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (dragOffset < 0)
+            return;
+        var info = Info();
+        var thumb = Thumb(info);
+        if (thumb.IsEmpty)
+            return;
+        int range = info.nMax - info.nMin + 1 - info.nPage;
+        int track = Height - 8 - thumb.Height;
+        int want = info.nMin + (int)((long)Math.Clamp(e.Y - dragOffset - 4, 0, track) * range / Math.Max(1, track));
+        int delta = want - info.nPos;
+        if (delta == 0)
+            return;
+        if (target is ListView list)
+        {
+            // В таблице шаг — строка
+            int step = list.View == View.Details && list.Items.Count > 0 ? list.GetItemRect(0).Height : 1;
+            SendMessage(list.Handle, 0x1014, IntPtr.Zero, (IntPtr)(delta * step));
+        }
+        else if (target is ScrollableControl panel && panel.AutoScroll)
+            panel.AutoScrollPosition = new Point(0, want);   // панель настроек
+        else
+            SendMessage(target.Handle, 0xB6, IntPtr.Zero, (IntPtr)delta);   // строки текста
+    }
+}
+
+// Меню в цветах темы
+class MenuRenderer : ToolStripProfessionalRenderer
+{
+    public MenuRenderer() : base(new MenuColors()) { RoundedEdges = false; }
+
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        e.TextColor = e.Item.Enabled ? Theme.Text : Theme.Muted;
+        base.OnRenderItemText(e);
+    }
+
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+    {
+        e.ArrowColor = Theme.Muted;
+        base.OnRenderArrow(e);
+    }
+
+    class MenuColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Theme.Surface;
+        public override Color ImageMarginGradientBegin => Theme.Surface;
+        public override Color ImageMarginGradientMiddle => Theme.Surface;
+        public override Color ImageMarginGradientEnd => Theme.Surface;
+        public override Color MenuBorder => Theme.Border;
+        public override Color MenuItemBorder => Theme.Hover;
+        public override Color MenuItemSelected => Theme.Hover;
+        public override Color MenuItemSelectedGradientBegin => Theme.Hover;
+        public override Color MenuItemSelectedGradientEnd => Theme.Hover;
+        public override Color MenuItemPressedGradientBegin => Theme.Hover;
+        public override Color MenuItemPressedGradientEnd => Theme.Hover;
+        public override Color SeparatorDark => Theme.Separator;
+        public override Color SeparatorLight => Theme.Separator;
     }
 }

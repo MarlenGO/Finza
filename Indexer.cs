@@ -1,13 +1,25 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using Microsoft.Data.Sqlite;
 
 namespace Finza;
+
+// Изменение на диске для подписчиков
+class FsChange
+{
+    public WatcherChangeTypes Type;
+    public string Path;
+    public string OldPath;
+    public bool IsDir;
+    public long Size;
+}
 
 class Indexer
 {
     public event Action<long, string> Progress;   // файлов, текущая папка
     public event Action ScanStarted;
     public event Action ScanFinished;
+    public event Action<List<FsChange>> Changed;
+    public event Action Overflow;
 
     public volatile bool IsScanning;
     volatile bool cancelScan;
@@ -183,6 +195,8 @@ END;");
                 watcher.Changed += (s, e) => Enqueue(WatcherChangeTypes.Changed, e.FullPath, null);
                 watcher.Deleted += (s, e) => Enqueue(WatcherChangeTypes.Deleted, e.FullPath, null);
                 watcher.Renamed += (s, e) => Enqueue(WatcherChangeTypes.Renamed, e.FullPath, e.OldFullPath);
+                // Буфер переполнен
+                watcher.Error += (s, e) => Overflow?.Invoke();
                 watcher.EnableRaisingEvents = true;
                 watchers.Add(watcher);
             }
@@ -222,6 +236,7 @@ END;");
             changesSignal.WaitOne();
             Thread.Sleep(1000); // копим пачку
 
+            var batch = new List<FsChange>();
             try
             {
                 using var conn = Db.Open();
@@ -231,6 +246,7 @@ END;");
                 {
                     if (change.Type == WatcherChangeTypes.Changed && done.Contains(change.Path))
                         continue;
+                    batch.Add(Describe(conn, change.Type, change.Path, change.OldPath));
                     ApplyChange(conn, change.Type, change.Path, change.OldPath);
                     done.Add(change.Path);
                 }
@@ -240,7 +256,42 @@ END;");
             {
                 // база занята — следующая пачка
             }
+            if (batch.Count > 0)
+            {
+                try { Changed?.Invoke(batch); } catch { }
+            }
         }
+    }
+
+    // Размер удалённого берём из индекса
+    static FsChange Describe(SqliteConnection conn, WatcherChangeTypes type, string path, string oldPath)
+    {
+        var change = new FsChange { Type = type, Path = path, OldPath = oldPath };
+        if (type == WatcherChangeTypes.Deleted)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT is_dir, size FROM files WHERE path = $p";
+            cmd.Parameters.AddWithValue("$p", path);
+            using var reader = cmd.ExecuteReader();
+            if (reader.Read())
+            {
+                change.IsDir = reader.GetInt64(0) == 1;
+                change.Size = reader.GetInt64(1);
+            }
+        }
+        else if (Directory.Exists(path))
+            change.IsDir = true;
+        else
+        {
+            try { change.Size = new FileInfo(path).Length; } catch { }
+        }
+        return change;
+    }
+
+    // Один путь в индекс
+    public static void Touch(SqliteConnection conn, string path)
+    {
+        AddPath(conn, path, false);
     }
 
     static void ApplyChange(SqliteConnection conn, WatcherChangeTypes type, string path, string oldPath)

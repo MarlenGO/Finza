@@ -25,6 +25,7 @@ class RoundForm : Form
         FormBorderStyle = FormBorderStyle.Sizable;
         BackColor = Theme.Background;
         Font = Theme.Base;
+        ForeColor = Theme.Text;
         DoubleBuffered = true;
         ResizeRedraw = true;
     }
@@ -112,7 +113,7 @@ class RoundForm : Form
             return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Theme.RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), Radius);
-        using var pen = new Pen(Color.FromArgb(205, 205, 210));
+        using var pen = new Pen(Theme.WindowEdge);
         e.Graphics.DrawPath(pen, path);
     }
 
@@ -217,7 +218,9 @@ class RoundForm : Form
     protected Panel AddTitleBar(string title)
     {
         var bar = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = BackColor };
-        var lights = new TrafficLights(this, false) { Location = new Point(14, 14) };
+        // Только «закрыть», справа сверху
+        var close = new CaptionButtons(this, false) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        bar.Resize += (s, e) => close.Location = new Point(bar.Width - close.Width, 0);
         var label = new Label
         {
             Text = title,
@@ -227,7 +230,7 @@ class RoundForm : Form
             TextAlign = ContentAlignment.MiddleCenter,
             BackColor = BackColor
         };
-        bar.Controls.Add(lights);
+        bar.Controls.Add(close);
         bar.Controls.Add(label);
         MakeDraggable(bar);
         MakeDraggable(label);
@@ -242,77 +245,114 @@ class RoundForm : Form
     struct MINMAXINFO { public Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize; }
 }
 
-// Кнопки окна, как в macOS
-class TrafficLights : Control
+// Кнопки окна справа, как в Windows 11
+class CaptionButtons : Control
 {
-    readonly Form form;
+    public const int ButtonWidth = 46;
+    public const int ButtonHeight = 32;
+
+    readonly RoundForm form;
     readonly bool full;
-    bool hover;
+    int hover = -1;
+    int pressed = -1;
 
-    static readonly Color Red = Color.FromArgb(255, 95, 87);
-    static readonly Color Yellow = Color.FromArgb(254, 188, 46);
-    static readonly Color GreenLight = Color.FromArgb(40, 200, 64);
-    static readonly Color Off = Color.FromArgb(214, 214, 218);
+    static readonly Color CloseRed = Color.FromArgb(232, 17, 35);
 
-    public TrafficLights(Form form, bool full)
+    public CaptionButtons(RoundForm form, bool full)
     {
         this.form = form;
         this.full = full;
-        Size = new Size(58, 14);
-        DoubleBuffered = true;
-        Cursor = Cursors.Default;
+        Size = new Size(ButtonWidth * (full ? 3 : 1), ButtonHeight);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         form.Activated += (s, e) => Invalidate();
         form.Deactivate += (s, e) => Invalidate();
+        form.SizeChanged += (s, e) => Invalidate();
     }
 
-    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    // Порядок: свернуть, развернуть, закрыть
+    int IndexAt(int x)
+    {
+        int i = x / ButtonWidth;
+        if (!full)
+            return 2;
+        return Math.Clamp(i, 0, 2);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        int i = IndexAt(e.X);
+        if (i != hover) { hover = i; Invalidate(); }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e) { hover = -1; pressed = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { pressed = IndexAt(e.X); Invalidate(); base.OnMouseDown(e); }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button != MouseButtons.Left)
+        int i = IndexAt(e.X);
+        bool click = e.Button == MouseButtons.Left && i == pressed && ClientRectangle.Contains(e.Location);
+        pressed = -1;
+        Invalidate();
+        if (!click)
             return;
-        int index = e.X / 20;
-        if (index == 0)
+        if (i == 0)
+            form.Minimize();
+        else if (i == 1)
+            form.ToggleMaximize();
+        else
             form.Close();
-        else if (full && index == 1 && form is RoundForm round)
-            round.Minimize();
-        else if (full && index == 2 && form is RoundForm big)
-            big.ToggleMaximize();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Theme.Background);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        bool active = Form.ActiveForm == form || hover;
-        var colors = new[] { Red, full ? Yellow : Off, full ? GreenLight : Off };
-        for (int i = 0; i < 3; i++)
+        bool active = Form.ActiveForm == form;
+        int count = full ? 3 : 1;
+        for (int n = 0; n < count; n++)
         {
-            var r = new Rectangle(i * 20, 0, 13, 13);
-            Color c = active || i == 0 && hover ? colors[i] : Off;
-            using (var brush = new SolidBrush(c))
-                g.FillEllipse(brush, r);
-            using (var pen = new Pen(Color.FromArgb(30, 0, 0, 0)))
-                g.DrawEllipse(pen, r);
-            if (!hover || c == Off)
-                continue;
-            // Значки при наведении
-            using var mark = new Pen(Color.FromArgb(150, 0, 0, 0), 1.4f);
-            float cx = r.X + 6.5f, cy = r.Y + 6.5f;
-            if (i == 0)
+            int i = full ? n : 2;
+            var r = new Rectangle(n * ButtonWidth, 0, ButtonWidth, ButtonHeight);
+            bool isClose = i == 2;
+            Color fore = active || hover == i ? Theme.Text : Theme.Muted;
+            if (hover == i || pressed == i)
             {
-                g.DrawLine(mark, cx - 3, cy - 3, cx + 3, cy + 3);
-                g.DrawLine(mark, cx - 3, cy + 3, cx + 3, cy - 3);
+                Color back = isClose
+                    ? (pressed == i ? Color.FromArgb(241, 112, 122) : CloseRed)
+                    : (pressed == i ? Theme.Pressed : Theme.Fill);
+                // Мягкий фон со скруглением
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using var brush = new SolidBrush(back);
+                using var path = Theme.RoundRect(new Rectangle(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), 6);
+                g.FillPath(brush, path);
+                if (isClose)
+                    fore = Color.White;
             }
+
+            // Значок 10×10 по центру
+            g.SmoothingMode = isClose ? SmoothingMode.AntiAlias : SmoothingMode.None;
+            using var pen = new Pen(fore, 1f);
+            int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            if (i == 0)
+                g.DrawLine(pen, cx - 5, cy, cx + 5, cy);
             else if (i == 1)
-                g.DrawLine(mark, cx - 3.5f, cy, cx + 3.5f, cy);
+            {
+                if (form.WindowState == FormWindowState.Maximized)
+                {
+                    // Два окна: восстановить
+                    g.DrawRectangle(pen, cx - 5, cy - 3, 8, 8);
+                    g.DrawLine(pen, cx - 3, cy - 5, cx + 5, cy - 5);
+                    g.DrawLine(pen, cx + 5, cy - 5, cx + 5, cy + 3);
+                }
+                else
+                    g.DrawRectangle(pen, cx - 5, cy - 5, 10, 10);
+            }
             else
             {
-                g.DrawLine(mark, cx - 3.5f, cy, cx + 3.5f, cy);
-                g.DrawLine(mark, cx, cy - 3.5f, cx, cy + 3.5f);
+                g.DrawLine(pen, cx - 5, cy - 5, cx + 5, cy + 5);
+                g.DrawLine(pen, cx - 5, cy + 5, cx + 5, cy - 5);
             }
         }
     }
@@ -428,6 +468,7 @@ class PreviewSplitter : Control
         startX = Cursor.Position.X;
         startWidth = target.Width;
         Capture = true;
+        SetComposited(true);
         base.OnMouseDown(e);
     }
 
@@ -437,7 +478,27 @@ class PreviewSplitter : Control
         if (!dragging || Parent == null)
             return;
         int max = Math.Max(260, Parent.ClientSize.Width - 360);
-        target.Width = Math.Clamp(startWidth - (Cursor.Position.X - startX), 240, max);
+        int width = Math.Clamp(startWidth - (Cursor.Position.X - startX), 240, max);
+        if (width == target.Width)
+            return;
+        target.Width = width;
+        Parent.Update();
+    }
+
+    [DllImport("user32.dll")]
+    static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")]
+    static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
+    // Пока тянем — рисуем одним кадром
+    void SetComposited(bool on)
+    {
+        if (Parent == null || !Parent.IsHandleCreated)
+            return;
+        int style = GetWindowLong(Parent.Handle, -20);
+        style = on ? style | 0x02000000 : style & ~0x02000000;
+        SetWindowLong(Parent.Handle, -20, style);
+        Parent.Invalidate(true);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -447,6 +508,7 @@ class PreviewSplitter : Control
             return;
         dragging = false;
         Capture = false;
+        SetComposited(false);
         Db.SetSetting(setting, target.Width.ToString());
     }
 
@@ -458,7 +520,7 @@ class PreviewSplitter : Control
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(Width / 2 - 2, Height / 2 - 22, 4, 44);
         using var path = Theme.RoundRect(r, 2);
-        using var brush = new SolidBrush(dragging ? Theme.Accent : Color.FromArgb(190, 190, 196));
+        using var brush = new SolidBrush(dragging ? Theme.Accent : Theme.Handle);
         e.Graphics.FillPath(brush, path);
     }
 }

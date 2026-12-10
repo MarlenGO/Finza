@@ -15,6 +15,12 @@ static class Program
         // Одна копия приложения
         using var mutex = new Mutex(true, "Finza.SingleInstance", out bool first);
         using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Finza.Show");
+        if (!first && args.Contains("--restart"))
+        {
+            // Перезапуск: ждём выхода старой копии
+            try { first = mutex.WaitOne(10000); }
+            catch (AbandonedMutexException) { first = true; }
+        }
         if (!first)
         {
             showEvent.Set();
@@ -25,6 +31,7 @@ static class Program
         // Кодировка 1251 для старых текстов
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         Db.Init();
+        ToolStripManager.Renderer = new MenuRenderer();
 
         var form = new MainForm();
         var waiter = new Thread(() =>

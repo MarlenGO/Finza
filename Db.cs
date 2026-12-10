@@ -86,7 +86,105 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
-);");
+);
+
+CREATE TABLE IF NOT EXISTS activity (
+    id       INTEGER PRIMARY KEY,
+    time     INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    path     TEXT NOT NULL COLLATE NOCASE,
+    old_path TEXT COLLATE NOCASE,
+    name     TEXT NOT NULL COLLATE NOCASE,
+    ext      TEXT,
+    is_dir   INTEGER NOT NULL DEFAULT 0,
+    size     INTEGER NOT NULL DEFAULT 0,
+    source   TEXT NOT NULL,
+    dedupe   TEXT NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS ix_activity_time ON activity(time);
+CREATE INDEX IF NOT EXISTS ix_activity_path ON activity(path);
+CREATE INDEX IF NOT EXISTS ix_activity_old ON activity(old_path);
+
+CREATE TABLE IF NOT EXISTS space_scans (
+    id       INTEGER PRIMARY KEY,
+    drive    TEXT NOT NULL COLLATE NOCASE,
+    time     INTEGER NOT NULL,
+    total    INTEGER NOT NULL,
+    free     INTEGER NOT NULL,
+    counted  INTEGER NOT NULL,
+    files    INTEGER NOT NULL,
+    dirs     INTEGER NOT NULL,
+    denied   INTEGER NOT NULL,
+    complete INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS space_dirs (
+    scan_id   INTEGER NOT NULL,
+    path      TEXT NOT NULL COLLATE NOCASE,
+    parent    TEXT COLLATE NOCASE,
+    size      INTEGER NOT NULL,
+    own_size  INTEGER NOT NULL,
+    files     INTEGER NOT NULL,
+    own_files INTEGER NOT NULL,
+    subdirs   INTEGER NOT NULL,
+    mtime     INTEGER NOT NULL,
+    denied    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_space_dirs ON space_dirs(scan_id, parent);
+CREATE TABLE IF NOT EXISTS space_files (
+    scan_id INTEGER NOT NULL,
+    path    TEXT NOT NULL COLLATE NOCASE,
+    size    INTEGER NOT NULL,
+    mtime   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_space_files ON space_files(scan_id);
+CREATE TABLE IF NOT EXISTS space_exts (
+    scan_id INTEGER NOT NULL,
+    ext     TEXT NOT NULL,
+    size    INTEGER NOT NULL,
+    count   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inbox (
+    path       TEXT PRIMARY KEY COLLATE NOCASE,
+    folder     TEXT NOT NULL COLLATE NOCASE,
+    first_seen INTEGER NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'new',
+    until      INTEGER NOT NULL DEFAULT 0,
+    favorite   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS docs (
+    id      INTEGER PRIMARY KEY,
+    path    TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name    TEXT NOT NULL,
+    ext     TEXT,
+    size    INTEGER NOT NULL DEFAULT 0,
+    mtime   INTEGER NOT NULL DEFAULT 0,
+    hash    TEXT,
+    indexed INTEGER NOT NULL DEFAULT 0,
+    status  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_docs_status ON docs(status);");
+
+        // Текст документов не храним
+        try
+        {
+            Exec(conn, "CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(body, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');");
+        }
+        catch (SqliteException)
+        {
+            Exec(conn, "CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(body, tokenize='unicode61 remove_diacritics 2');");
+        }
+    }
+
+    public static long Scalar(SqliteConnection conn, string sql, params (string, object)[] args)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var (name, value) in args)
+            cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        var result = cmd.ExecuteScalar();
+        return result == null || result is DBNull ? 0 : Convert.ToInt64(result);
     }
 
     public static SqliteConnection Open()

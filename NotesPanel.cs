@@ -1,4 +1,4 @@
-﻿using Microsoft.VisualBasic.FileIO;
+using Microsoft.VisualBasic.FileIO;
 
 namespace Finza;
 
@@ -27,8 +27,8 @@ class NotesPanel : UserControl
     };
 
     // Карточка выбранной записи
-    readonly Label detailTitle = new Label { Dock = DockStyle.Top, Height = 34, Font = Theme.Headline, ForeColor = Theme.Text, AutoEllipsis = true };
-    readonly Label detailInfo = new Label { Dock = DockStyle.Top, Height = 44, Font = Theme.Small, ForeColor = Theme.Muted };
+    readonly Label detailTitle = new Label { Dock = DockStyle.Top, Height = 30, Font = Theme.Headline, ForeColor = Theme.Text, AutoEllipsis = true };
+    readonly Label detailInfo = new Label { Dock = DockStyle.Top, Height = 50, Font = Theme.Small, ForeColor = Theme.Muted };
     readonly TextBox detailText = new TextBox
     {
         Dock = DockStyle.Fill,
@@ -37,9 +37,10 @@ class NotesPanel : UserControl
         BorderStyle = BorderStyle.None,
         ScrollBars = ScrollBars.Vertical,
         Font = Theme.Mono,
-        BackColor = Theme.FieldOnCard
+        BackColor = Theme.FieldOnCard,
+        ForeColor = Theme.Text
     };
-    readonly FlowLayoutPanel detailButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 92, BackColor = Theme.Surface, Padding = new Padding(0, 10, 0, 0) };
+    readonly FlowLayoutPanel detailButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 96, BackColor = Theme.Surface, Padding = new Padding(0, 14, 0, 0) };
     readonly Label detailEmpty = new Label
     {
         Dock = DockStyle.Fill,
@@ -63,19 +64,23 @@ class NotesPanel : UserControl
         var header = Theme.MakeHeader("Хранилище");
 
         // Что можно сохранить
-        var cards = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 114, BackColor = Theme.Background, WrapContents = false };
+        var cards = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 60, BackColor = Theme.Background, WrapContents = false };
         Theme.StretchCards(cards, 4);
-        AddCard(cards, Theme.GlyphKey, "Пароль", "Зашифрован, виден только вам", Vault.Password, Theme.Green);
-        AddCard(cards, Theme.GlyphCode, "Код", "Команды и куски кода под рукой", Vault.Code, Theme.Indigo);
-        AddCard(cards, Theme.GlyphTemplate, "Шаблон", "Заготовка: копия в один клик", Vault.Template, Theme.Orange);
-        AddCard(cards, Theme.GlyphFile, "Файл", "Важный файл всегда под рукой", Vault.FileItem, Theme.Teal);
+        AddCard(cards, Theme.GlyphKey, "Новый пароль", "", Vault.Password, Theme.Green);
+        AddCard(cards, Theme.GlyphCode, "Новый код", "", Vault.Code, Theme.Indigo);
+        AddCard(cards, Theme.GlyphTemplate, "Новый шаблон", "", Vault.Template, Theme.Orange);
+        AddCard(cards, Theme.GlyphFile, "Новый файл", "", Vault.FileItem, Theme.Teal);
 
         // Поиск и фильтр
         var searchPanel = Theme.MakeSearchBox(out searchBox);
         searchPanel.Width = 300;
         searchPanel.Margin = new Padding(0, 0, 12, 0);
-        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.Background, WrapContents = false };
+        var filters = new Panel { Dock = DockStyle.Top, Height = Theme.ControlHeight + 2 * Theme.RowGap, BackColor = Theme.Background, Padding = new Padding(0, Theme.RowGap, 0, Theme.RowGap) };
+        searchPanel.Dock = DockStyle.Fill;
+        categorySwitch.Dock = DockStyle.Right;
+        var filterGap = new Panel { Dock = DockStyle.Right, Width = 12, BackColor = Theme.Background };
         filters.Controls.Add(searchPanel);
+        filters.Controls.Add(filterGap);
         filters.Controls.Add(categorySwitch);
         categorySwitch.Changed += i =>
         {
@@ -86,17 +91,19 @@ class NotesPanel : UserControl
         // Список слева
         Theme.StyleList(list);
         list.SmallImageList = ShellIcons.Small;
-        list.Columns.Add("Название", 260);
+        list.Columns.Add("Название", 240);
         list.Columns.Add("Что это", 90);
-        list.Columns.Add("Теги", 150);
-        list.Columns.Add("Использовано", 120);
+        list.Columns.Add("Открыто", 120);
         var listCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(6, 8, 6, 8) };
-        listCard.Controls.Add(list);
+        listCard.Controls.Add(new ScrollHost(list));
         listCard.Controls.Add(emptyLabel);
 
         // Подробности справа
         var detailCard = new RoundPanel { Dock = DockStyle.Right, Width = 380, BackColor = Theme.Surface, Padding = new Padding(18, 14, 18, 14) };
-        detailBody.Controls.Add(detailText);
+        // Текст записи в сером поле
+        var textCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.FieldOnCard, Radius = 10, Padding = new Padding(12, 10, 2, 10) };
+        textCard.Controls.Add(new ScrollHost(detailText));
+        detailBody.Controls.Add(textCard);
         detailBody.Controls.Add(detailButtons);
         detailBody.Controls.Add(detailInfo);
         detailBody.Controls.Add(detailTitle);
@@ -147,7 +154,7 @@ class NotesPanel : UserControl
 
     void AddCard(FlowLayoutPanel panel, string glyph, string title, string description, string category, Color color)
     {
-        var card = new ActionCard(glyph, "+ " + title, description, color);
+        var card = new ActionCard(glyph, title, "", color);
         card.Click += (s, e) => EditInDialog(new Note { Category = category });
         panel.Controls.Add(card);
     }
@@ -185,7 +192,6 @@ class NotesPanel : UserControl
         {
             var item = new ListViewItem(note.Title, IconFor(note));
             item.SubItems.Add(note.Category);
-            item.SubItems.Add(note.Tags);
             item.SubItems.Add(ShellUtil.FormatDate(note.LastUsed));
             item.Tag = note;
             list.Items.Add(item);
@@ -194,7 +200,7 @@ class NotesPanel : UserControl
         }
         list.EndUpdate();
 
-        list.Visible = shown.Count > 0;
+        list.Parent.Visible = shown.Count > 0;
         emptyLabel.Visible = shown.Count == 0;
         emptyLabel.Text = notes.Count == 0
             ? "Здесь пока пусто"
@@ -224,7 +230,7 @@ class NotesPanel : UserControl
             return;
 
         detailTitle.Text = note.Title;
-        string tags = note.Tags.Length > 0 ? " · " + note.Tags : "";
+        string tags = note.Tags.Length > 0 ? ", " + note.Tags : "";
         detailInfo.Text = note.Category + tags + "\r\nСоздано " + ShellUtil.FormatDate(note.Created);
 
         if (note.Category == Vault.Password)
@@ -245,7 +251,7 @@ class NotesPanel : UserControl
         {
             detailText.Text = "Хранится в Finza:\r\n" + Vault.StoredPath(note);
             if (note.Category == Vault.Template)
-                AddDetailButton("Создать копию в папке...", true, CreateFromTemplate);
+                AddDetailButton("Создать копию в папке…", true, CreateFromTemplate);
             else
             {
                 AddDetailButton("Открыть", true, () =>
@@ -253,7 +259,7 @@ class NotesPanel : UserControl
                     Vault.Touch(note);
                     ShellUtil.Open(Vault.StoredPath(note));
                 });
-                AddDetailButton("Сохранить копию...", false, CopyStoredTo);
+                AddDetailButton("Сохранить копию…", false, CopyStoredTo);
             }
             AddDetailButton("Показать в папке", false, () => ShellUtil.ShowInExplorer(Vault.StoredPath(note)));
         }
@@ -262,16 +268,18 @@ class NotesPanel : UserControl
             detailText.Text = note.Content ?? "";
             AddDetailButton("Скопировать", true, CopySelected);
             if (note.Category == Vault.Template)
-                AddDetailButton("Сохранить в файл...", false, CreateFromTemplate);
+                AddDetailButton("Сохранить в файл…", false, CreateFromTemplate);
         }
 
         AddDetailButton("Изменить", false, EditNote);
-        AddDetailButton("Удалить", false, DeleteNote);
+        AddDetailButton("Удалить", false, DeleteNote, true);
     }
 
-    void AddDetailButton(string text, bool primary, Action action)
+    void AddDetailButton(string text, bool primary, Action action, bool danger = false)
     {
         var button = Theme.MakeButton(text, primary);
+        if (danger)
+            button.Kind = ButtonKind.Danger;
         button.Margin = new Padding(0, 0, 8, 8);
         button.Click += (s, e) => action();
         detailButtons.Controls.Add(button);

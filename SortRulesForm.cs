@@ -5,18 +5,18 @@ class SortRulesForm : RoundForm
 {
     readonly TextBox rulesBox = new TextBox
     {
-        Dock = DockStyle.Fill,
         Multiline = true,
         AcceptsReturn = true,
         ScrollBars = ScrollBars.Vertical,
         WordWrap = false,
         Font = Theme.Mono,
         BorderStyle = BorderStyle.None,
-        BackColor = Theme.Surface
+        BackColor = Theme.Surface,
+        ForeColor = Theme.Text
     };
-    readonly Toggle geminiToggle = new Toggle("Спрашивать Gemini про файлы, которые не подошли под правила");
-    readonly TextBox keyBox = new TextBox { Width = 330, UseSystemPasswordChar = true, BorderStyle = BorderStyle.FixedSingle };
-    readonly TextBox modelBox = new TextBox { Width = 200, BorderStyle = BorderStyle.FixedSingle };
+    readonly Toggle geminiToggle = new Toggle("") { Dock = DockStyle.Right, Width = 46 };
+    readonly TextBox keyBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Text };
+    readonly TextBox modelBox = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Text };
 
     public SortRulesForm()
     {
@@ -25,63 +25,79 @@ class SortRulesForm : RoundForm
         MinimizeBox = false;
         ShowInTaskbar = false;
         MaximizeBox = false;
-        Size = new Size(800, 720);
-        MinimumSize = new Size(580, 540);
-        Padding = new Padding(22, 4, 22, 16);
+        Size = new Size(760, 720);
+        MinimumSize = new Size(580, 600);
+        Padding = new Padding(4);
         Font = Theme.Base;
         BackColor = Theme.Background;
 
-        var title = Theme.MakeLabel("Категории", Theme.Headline);
-        var hint = Theme.MakeLabel(
-            "Одна строка — одна категория:  Название: слова, .расширения, сайты\r\n" +
-            "Слово ищется в имени файла и в адресе сайта, откуда файл скачан.\r\n" +
-            "Файл попадает в первую подходящую строку. Например:  Мамины: мама, рецепт, одноклассники",
-            Theme.Small, Theme.Muted);
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 100, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Background };
-        top.Controls.Add(title);
-        top.Controls.Add(hint);
+        var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = new Padding(28, 8, 28, 0) };
 
-        var rulesCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Padding = new Padding(14, 12, 6, 12) };
-        rulesCard.Controls.Add(rulesBox);
+        // Категории
+        var rulesTitle = MakeCaption("Категории");
+        var format = new Label { Text = "Название: слова, .расширения, сайты", Dock = DockStyle.Top, Height = 26, Font = Theme.Small, ForeColor = Theme.Muted, Padding = new Padding(22, 0, 0, 4) };
+        var rulesCard = new RoundPanel { Dock = DockStyle.Fill, BackColor = Theme.Surface, Radius = 12, Padding = new Padding(22, 12, 2, 12) };
+        rulesCard.Controls.Add(new ScrollHost(rulesBox));
 
-        // Gemini
-        var gemini = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 200, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Background, Padding = new Padding(0, 14, 0, 0) };
-        geminiToggle.Width = 700;
-        var keyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.Background, Margin = new Padding(0, 6, 0, 0) };
-        var keyLabel = Theme.MakeLabel("Ключ API:");
-        keyLabel.Margin = new Padding(0, 4, 8, 0);
-        keyRow.Controls.Add(keyLabel);
-        keyRow.Controls.Add(keyBox);
-        var getKey = new LinkLabel { Text = "Получить бесплатный ключ", AutoSize = true, LinkColor = Theme.Accent, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(12, 4, 0, 0) };
+        // Gemini: строки как в Настройках
+        var togglePanel = new Panel { BackColor = Theme.Surface };
+        togglePanel.Controls.Add(geminiToggle);
+        var keyRow = Theme.MakeRow("Ключ API", keyBox, false, 140);
+        var getKey = new LinkLabel
+        {
+            Text = "Получить ключ",
+            Dock = DockStyle.Right,
+            AutoSize = false,
+            TextAlign = ContentAlignment.MiddleRight,
+            LinkColor = Theme.Accent,
+            ActiveLinkColor = Theme.AccentDark,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            BackColor = Theme.Surface
+        };
+        getKey.Width = TextRenderer.MeasureText(getKey.Text, Theme.Base).Width + 8;
         getKey.Click += (s, e) => ShellUtil.Open("https://aistudio.google.com/apikey");
         keyRow.Controls.Add(getKey);
-        var modelRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.Background, Margin = new Padding(0, 6, 0, 0) };
-        var modelLabel = Theme.MakeLabel("Модель:");
-        modelLabel.Margin = new Padding(0, 4, 22, 0);
-        modelRow.Controls.Add(modelLabel);
-        modelRow.Controls.Add(modelBox);
-        var privacy = Theme.MakeLabel("В Google уходят только имена файлов и сайты, откуда они скачаны.\r\nСодержимое файлов и записи Хранилища не отправляются никогда.", Theme.Small, Theme.Muted);
-        privacy.Margin = new Padding(0, 10, 0, 0);
-        gemini.Controls.Add(geminiToggle);
-        gemini.Controls.Add(keyRow);
-        gemini.Controls.Add(modelRow);
+        getKey.SendToBack();   // докуется первым
+        var geminiCard = Theme.MakeGroup(
+            Theme.MakeRow("Помощь Gemini", togglePanel, false, 140),
+            keyRow,
+            Theme.MakeRow("Модель", modelBox, true, 140));
+        var privacy = new Label
+        {
+            Text = "В Google уходят только имена файлов и адреса сайтов. Содержимое файлов и Хранилище остаются на компьютере.",
+            Dock = DockStyle.Top,
+            Height = 46,
+            Font = Theme.Small,
+            ForeColor = Theme.Muted,
+            Padding = new Padding(22, 6, 22, 0)
+        };
+        var gemini = new Panel { Dock = DockStyle.Bottom, BackColor = Theme.Background };
+        var geminiTitle = MakeCaption("Gemini");
+        geminiTitle.Height += 10;
+        geminiTitle.Padding = new Padding(22, 10, 0, 4);
+        gemini.Height = geminiTitle.Height + geminiCard.Height + privacy.Height;
         gemini.Controls.Add(privacy);
+        gemini.Controls.Add(geminiCard);
+        gemini.Controls.Add(geminiTitle);
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 50, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.Background, Padding = new Padding(0, 12, 0, 0) };
-        var save = new PillButton("Сохранить", ButtonKind.Primary);
-        var cancel = new PillButton("Отмена", ButtonKind.Gray) { DialogResult = DialogResult.Cancel };
-        var reset = new PillButton("Как было по умолчанию", ButtonKind.Gray);
-        save.Margin = new Padding(8, 0, 0, 0);
-        cancel.Margin = new Padding(8, 0, 0, 0);
-        buttons.Controls.Add(save);
-        buttons.Controls.Add(cancel);
-        buttons.Controls.Add(reset);
+        body.Controls.Add(rulesCard);
+        body.Controls.Add(format);
+        body.Controls.Add(rulesTitle);
+        body.Controls.Add(gemini);
+
+        // Кнопки внизу
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 72, BackColor = Theme.Background, Padding = new Padding(28, 20, 28, 20) };
+        var save = new PillButton("Сохранить", ButtonKind.Primary) { Dock = DockStyle.Right };
+        var cancel = new PillButton("Отмена", ButtonKind.Gray) { Dock = DockStyle.Right, DialogResult = DialogResult.Cancel };
+        var reset = new PillButton("Вернуть стандартные", ButtonKind.Gray) { Dock = DockStyle.Left };
+        footer.Controls.Add(cancel);
+        footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = Theme.Gap, BackColor = Theme.Background });
+        footer.Controls.Add(save);
+        footer.Controls.Add(reset);
         CancelButton = cancel;
 
-        Controls.Add(rulesCard);
-        Controls.Add(top);
-        Controls.Add(gemini);
-        Controls.Add(buttons);
+        Controls.Add(body);
+        Controls.Add(footer);
         AddTitleBar(Text);
 
         rulesBox.Text = SmartSort.RulesText;
@@ -100,5 +116,11 @@ class SortRulesForm : RoundForm
             SmartSort.SaveGeminiKey(keyBox.Text.Trim());
             DialogResult = DialogResult.OK;
         };
+    }
+
+    // Заголовок группы
+    static Label MakeCaption(string text)
+    {
+        return new Label { Text = text, Dock = DockStyle.Top, Height = 28, Font = Theme.Headline, ForeColor = Theme.Text, Padding = new Padding(22, 0, 0, 0), TextAlign = ContentAlignment.BottomLeft };
     }
 }
